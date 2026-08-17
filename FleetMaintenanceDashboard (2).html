@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
+<title>Fleet Maintenance Intelligence Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lucide@latest" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+:root {
+  --bg: #0E1117; --sidebar: #161B22; --card: #1C2333; --accent: #00B4D8;
+  --accent2: #F59E0B; --text: #F0F6FC; --muted: #8B949E; --border: #30363D;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.gradient-bar { height: 3px; background: linear-gradient(90deg, #00B4D8, #0077B6, #00B4D8); background-size: 200% 100%; animation: shimmer 3s linear infinite; }
+@keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+.kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; transition: transform 0.2s, box-shadow 0.2s; }
+.kpi-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,180,216,0.08); }
+.sidebar-btn { width: 100%; text-align: left; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); background: transparent; border: none; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; gap: 8px; }
+.sidebar-btn:hover { background: rgba(0,180,216,0.08); color: var(--text); }
+.sidebar-btn.active { background: rgba(0,180,216,0.15); color: #00B4D8; border-left: 3px solid #00B4D8; }
+.filter-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; }
+.filter-input { width: 100%; background: #0E1117; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; color: var(--text); font-size: 12px; outline: none; }
+.filter-input:focus { border-color: var(--accent); }
+.filter-checkbox { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; padding: 2px 0; }
+.filter-checkbox input[type="checkbox"], .filter-checkbox input[type="radio"] { accent-color: #00B4D8; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: 600; }
+.badge-cyan { background: rgba(0,180,216,0.15); color: #00B4D8; }
+.badge-amber { background: rgba(245,158,11,0.15); color: #F59E0B; }
+.badge-green { background: rgba(52,211,153,0.15); color: #34D399; }
+.badge-red { background: rgba(248,113,113,0.15); color: #F87171; }
+.badge-purple { background: rgba(167,139,250,0.15); color: #A78BFA; }
+.chart-container { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.chart-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 12px; }
+.timeline-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
+.timeline-line { width: 2px; background: var(--border); flex-shrink: 0; margin-left: 5px; }
+.heatmap-cell { padding: 4px; text-align: center; font-size: 10px; border-radius: 4px; min-width: 40px; }
+table.data-table { width: 100%; border-collapse: collapse; }
+table.data-table th { background: rgba(0,180,216,0.06); padding: 8px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); cursor: pointer; white-space: nowrap; border-bottom: 1px solid var(--border); }
+table.data-table td { padding: 8px 12px; font-size: 12px; color: var(--text); border-bottom: 1px solid rgba(48,54,61,0.5); }
+table.data-table tr:hover td { background: rgba(0,180,216,0.03); }
+.risk-high { background: rgba(248,113,113,0.2); color: #F87171; }
+.risk-medium { background: rgba(245,158,11,0.2); color: #F59E0B; }
+.risk-low { background: rgba(52,211,153,0.2); color: #34D399; }
+.mileage-band-btn { padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 500; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; transition: all 0.15s; white-space: nowrap; }
+.mileage-band-btn:hover { border-color: var(--accent); color: var(--text); }
+.mileage-band-btn.active { background: rgba(0,180,216,0.15); border-color: #00B4D8; color: #00B4D8; }
+.site-filter-select { background: #0E1117; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; color: #F0F6FC; font-size: 12px; font-weight: 600; outline: none; cursor: pointer; }
+.site-filter-select:focus, .site-filter-select:hover { border-color: var(--accent); }
+#sidebar { transition: transform 0.3s; }
+@media (max-width: 768px) {
+  #sidebar { transform: translateX(-100%); position: fixed; z-index: 50; height: 100%; }
+  #sidebar.open { transform: translateX(0); }
+  #main-content { margin-left: 0 !important; }
+}
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 55; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 40px 16px; }
+.modal-card { background: #1C2333; border: 1px solid #30363D; border-radius: 16px; max-width: 800px; width: 100%; padding: 0; box-shadow: 0 25px 50px rgba(0,0,0,0.5); position: relative; }
+.modal-gradient { height: 3px; border-radius: 16px 16px 0 0; background: linear-gradient(90deg, #00B4D8, #0077B6, #00B4D8); background-size: 200% 100%; animation: shimmer 3s linear infinite; }
+.form-input { width: 100%; background: #0E1117; border: 1px solid #30363D; border-radius: 8px; padding: 8px 12px; color: #F0F6FC; font-size: 13px; outline: none; transition: border-color 0.15s; }
+.form-input:focus { border-color: #00B4D8; }
+.form-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #8B949E; margin-bottom: 4px; display: block; }
+.toggle-btn { flex: 1; padding: 10px; border-radius: 8px; border: 2px solid #30363D; background: transparent; color: #8B949E; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s; text-align: center; }
+.toggle-btn.selected { border-color: #00B4D8; background: rgba(0,180,216,0.15); color: #00B4D8; }
+.toast-container { position: fixed; bottom: 60px; right: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px; background: #1C2333; border: 1px solid #30363D; box-shadow: 0 8px 24px rgba(0,0,0,0.4); font-size: 13px; color: #F0F6FC; min-width: 300px; max-width: 420px; animation: toastIn 0.3s ease; }
+.toast.success { border-left: 4px solid #34D399; }
+.toast.error { border-left: 4px solid #F87171; }
+.toast.info { border-left: 4px solid #00B4D8; }
+.toast.warning { border-left: 4px solid #F59E0B; }
+@keyframes toastIn { from { opacity:0; transform: translateX(40px); } to { opacity:1; transform: translateX(0); } }
+@keyframes toastOut { from { opacity:1; transform: translateX(0); } to { opacity:0; transform: translateX(40px); } }
+.drop-zone { border: 2px dashed #30363D; border-radius: 12px; padding: 40px 20px; text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+.drop-zone:hover, .drop-zone.drag-over { border-color: #00B4D8; background: rgba(0,180,216,0.05); }
+.tab-btn-import { padding: 8px 16px; border-radius: 8px 8px 0 0; font-size: 13px; font-weight: 600; background: transparent; border: 1px solid transparent; border-bottom: none; color: #8B949E; cursor: pointer; transition: all 0.15s; }
+.tab-btn-import.active { background: #0E1117; border-color: #30363D; color: #00B4D8; }
+.yoy-section-header { background: linear-gradient(135deg, #1C2333, #161B22); border: 1px solid #30363D; border-radius: 12px; padding: 16px 24px; }
+.insight-callout { background: rgba(0,180,216,0.06); border-left: 4px solid #00B4D8; border-radius: 8px; padding: 14px 18px; }
+#sync-status { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+/* SITE SELECTION SCREEN */
+#site-selection-screen {
+  position: fixed; inset: 0; z-index: 100; background: #0E1117;
+  display: flex; align-items: center; justify-content: center;
+  overflow-y: auto; padding: 20px;
+}
+.site-pick-card {
+  background: var(--card); border: 2px solid var(--border); border-radius: 16px;
+  padding: 24px 16px; cursor: pointer; transition: all 0.2s;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; min-height: 120px;
+}
+.site-pick-card:hover {
+  border-color: #00B4D8; transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0,180,216,0.15);
+}
+.site-pick-card .site-code { font-size: 28px; font-weight: 700; color: #00B4D8; line-height: 1.2; }
+.site-pick-card .site-name { font-size: 13px; color: var(--muted); margin-top: 4px; font-weight: 500; }
+.site-pick-card.leadership { border-color: rgba(167,139,250,0.3); }
+.site-pick-card.leadership:hover { border-color: #A78BFA; box-shadow: 0 12px 32px rgba(167,139,250,0.15); }
+.site-pick-card.leadership .site-code { color: #A78BFA; font-size: 22px; }
+#site-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; border-radius: 999px; font-size: 10px; font-weight: 700;
+  background: rgba(0,180,216,0.15); color: #00B4D8;
+  border: 1px solid rgba(0,180,216,0.3); white-space: nowrap;
+}
+#site-badge.leadership { background: rgba(167,139,250,0.15); color: #A78BFA; border-color: rgba(167,139,250,0.3); }
+</style>
+</head>
+<body data-id="0">
+<app-icon data-id="1" hidden data-icon="gauge" data-palette="Blue"></app-icon>
+
+<!-- SITE SELECTION SCREEN -->
+<div data-id="2" id="site-selection-screen" style="display:none;">
+  <div data-id="3" style="max-width:600px;width:100%;">
+    <div data-id="4" style="text-align:center;margin-bottom:32px;">
+      <div data-id="5" style="display:inline-flex;align-items:center;gap:10px;margin-bottom:16px;">
+        <i data-id="6" data-lucide="gauge" class="w-8 h-8" style="color:#00B4D8;"></i>
+        <div data-id="7">
+          <div data-id="8" style="font-size:20px;font-weight:700;color:var(--text);line-height:1.2;">Fleet Maintenance Intelligence</div>
+          <div data-id="9" style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">Transportation Management System</div>
+        </div>
+      </div>
+      <div data-id="10" class="gradient-bar" style="margin-bottom:24px;border-radius:2px;"></div>
+      <h1 data-id="11" style="font-size:24px;font-weight:700;color:var(--text);margin-bottom:8px;">Which FC Site Are You?</h1>
+      <p data-id="12" style="font-size:14px;color:var(--muted);">Select your site to view your dashboard. You can change this anytime.</p>
+    </div>
+    <div data-id="13" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+      <div data-id="14" class="site-pick-card" data-site-pick="FC01 Monroe"><div data-id="15" class="site-code">FC01</div><div data-id="16" class="site-name">Monroe</div></div>
+      <div data-id="17" class="site-pick-card" data-site-pick="FC211 E Cinci Spoke"><div data-id="18" class="site-code">FC211</div><div data-id="19" class="site-name">E Cinci Spoke</div></div>
+      <div data-id="20" class="site-pick-card" data-site-pick="FC212 Columbus Spoke"><div data-id="21" class="site-code">FC212</div><div data-id="22" class="site-name">Columbus Spoke</div></div>
+      <div data-id="23" class="site-pick-card" data-site-pick="FC213 Indianapolis Spoke"><div data-id="24" class="site-code">FC213</div><div data-id="25" class="site-name">Indianapolis Spoke</div></div>
+      <div data-id="26" class="site-pick-card" data-site-pick="FC214 Louisville Spoke"><div data-id="27" class="site-code">FC214</div><div data-id="28" class="site-name">Louisville Spoke</div></div>
+      <div data-id="29" class="site-pick-card" data-site-pick="FC215 MT Zion Spoke"><div data-id="30" class="site-code">FC215</div><div data-id="31" class="site-name">MT Zion Spoke</div></div>
+    </div>
+    <div data-id="32" class="site-pick-card leadership" data-site-pick="All" style="width:100%;">
+      <div data-id="33" class="site-code">👁 Leadership View</div>
+      <div data-id="34" class="site-name">All Sites — Full Fleet Access</div>
+    </div>
+  </div>
+</div>
+
+<!-- GRADIENT BAR -->
+<div data-id="35" class="gradient-bar"></div>
+
+<!-- NAVBAR -->
+<header data-id="36" id="navbar-h8k2" style="background:var(--sidebar);border-bottom:1px solid var(--border);padding:0 16px;display:flex;align-items:center;justify-content:space-between;height:52px;position:sticky;top:0;z-index:40;">
+  <div data-id="37" style="display:flex;align-items:center;gap:10px;">
+    <button data-id="38" id="mobile-menu-btn" class="md:hidden" style="background:none;border:none;color:var(--text);cursor:pointer;padding:4px;"><i data-id="39" data-lucide="menu" class="w-5 h-5"></i></button>
+    <i data-id="40" data-lucide="gauge" class="w-5 h-5" style="color:#00B4D8;"></i>
+    <div data-id="41">
+      <div data-id="42" style="font-size:14px;font-weight:700;color:var(--text);line-height:1.2;display:flex;align-items:center;gap:8px;">Fleet Maintenance Intelligence <span data-id="43" id="site-badge"></span></div>
+      <div data-id="44" style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">Transportation Management System</div>
+    </div>
+  </div>
+  <div data-id="45" style="display:flex;align-items:center;gap:10px;flex-wrap:nowrap;">
+    <select data-id="46" id="global-site-filter" class="site-filter-select hidden md:block">
+      <option data-id="47" value="All">All Sites</option>
+      <option data-id="48" value="FC01 Monroe">FC01 Monroe</option>
+      <option data-id="49" value="FC211 E Cinci Spoke">FC211 E Cinci Spoke</option>
+      <option data-id="50" value="FC212 Columbus Spoke">FC212 Columbus Spoke</option>
+      <option data-id="51" value="FC213 Indianapolis Spoke">FC213 Indianapolis Spoke</option>
+      <option data-id="52" value="FC214 Louisville Spoke">FC214 Louisville Spoke</option>
+      <option data-id="53" value="FC215 MT Zion Spoke">FC215 MT Zion Spoke</option>
+    </select>
+    <button data-id="54" id="btn-switch-site" style="background:transparent;color:var(--muted);border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;white-space:nowrap;" title="Switch site"><i data-id="55" data-lucide="repeat" class="w-3 h-3"></i><span data-id="56" class="hidden md:inline">Switch Site</span></button>
+    <button data-id="57" id="btn-add-invoice" style="background:#00B4D8;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;white-space:nowrap;"><i data-id="58" data-lucide="plus" class="w-4 h-4"></i><span data-id="59" class="hidden md:inline">Add Invoice</span></button>
+    <button data-id="60" id="btn-import-csv" style="background:transparent;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;white-space:nowrap;" class="hidden md:flex"><i data-id="61" data-lucide="upload" class="w-4 h-4"></i>Import CSV</button>
+    <button data-id="62" id="btn-export-csv" style="background:transparent;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;white-space:nowrap;" class="hidden md:flex"><i data-id="63" data-lucide="download" class="w-4 h-4" style="color:#F59E0B;"></i>Export CSV</button>
+    <button data-id="64" id="btn-firebase-status" style="background:transparent;color:var(--muted);border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px;white-space:nowrap;" title="Firebase Status"><i data-id="65" data-lucide="flame" class="w-3 h-3"></i><span data-id="66" class="hidden md:inline">🔥 Firebase</span></button>
+    <span data-id="67" id="sync-status" style="background:rgba(52,211,153,0.15);color:#34D399;border:1px solid rgba(52,211,153,0.3);" title="Live sync status">🟢 Live</span>
+    <span data-id="68" id="nav-date" style="font-size:11px;color:var(--muted);white-space:nowrap;" class="hidden lg:inline"></span>
+    <span data-id="69" id="record-counter" class="badge badge-cyan hidden md:inline">0 records</span>
+  </div>
+</header>
+
+<!-- LAYOUT -->
+<div data-id="70" style="display:flex;min-height:calc(100vh - 55px);">
+  <!-- SIDEBAR -->
+  <aside data-id="71" id="sidebar" style="width:240px;min-width:240px;background:var(--sidebar);border-right:1px solid var(--border);padding:16px 12px;overflow-y:auto;flex-shrink:0;">
+    <button data-id="72" id="sidebar-close-btn" class="md:hidden" style="background:none;border:none;color:var(--muted);cursor:pointer;float:right;padding:4px;"><i data-id="73" data-lucide="x" class="w-5 h-5"></i></button>
+    <div data-id="74" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);margin-bottom:12px;">Filters &amp; Navigation</div>
+    <nav data-id="75" id="sidebar-nav" style="display:flex;flex-direction:column;gap:4px;margin-bottom:16px;">
+      <button data-id="76" class="sidebar-btn active" data-page="overview"><i data-id="77" data-lucide="layout-dashboard" class="w-4 h-4"></i>Fleet Overview</button>
+      <button data-id="78" class="sidebar-btn" data-page="unit-history"><i data-id="79" data-lucide="truck" class="w-4 h-4"></i>Unit History</button>
+      <button data-id="80" class="sidebar-btn" data-page="mileage"><i data-id="81" data-lucide="gauge" class="w-4 h-4"></i>Mileage Analysis</button>
+      <button data-id="82" class="sidebar-btn" data-page="predictive"><i data-id="83" data-lucide="brain" class="w-4 h-4"></i>Predictive Maint.</button>
+      <button data-id="84" class="sidebar-btn" data-page="reliability"><i data-id="85" data-lucide="shield-check" class="w-4 h-4"></i>Fleet Reliability</button>
+    </nav>
+    <div data-id="86" style="border-top:1px solid var(--border);padding-top:8px;margin-bottom:16px;">
+      <button data-id="87" class="sidebar-btn" data-page="manage"><i data-id="88" data-lucide="database" class="w-4 h-4"></i>Manage Data</button>
+    </div>
+    <div data-id="89" style="display:flex;flex-direction:column;gap:14px;">
+      <div data-id="90"><div data-id="91" class="filter-label">Vehicle Year</div><div data-id="92" id="filter-years" style="display:flex;flex-wrap:wrap;gap:4px;"></div></div>
+      <div data-id="93"><div data-id="94" class="filter-label">Date Range</div><input data-id="95" type="date" id="filter-date-start" class="filter-input" value="2020-01-01" style="margin-bottom:4px;" /><input data-id="96" type="date" id="filter-date-end" class="filter-input" value="2035-12-31" /></div>
+      <div data-id="97"><div data-id="98" class="filter-label">Repair Category</div><div data-id="99" id="filter-categories" style="display:flex;flex-direction:column;gap:2px;max-height:160px;overflow-y:auto;"></div></div>
+      <div data-id="100"><div data-id="101" class="filter-label">Warranty Status</div><div data-id="102" id="filter-warranty" style="display:flex;flex-direction:column;gap:2px;"></div></div>
+      <div data-id="103"><div data-id="104" class="filter-label">Service Type</div><div data-id="105" id="filter-service-type" style="display:flex;flex-direction:column;gap:2px;"></div></div>
+      <div data-id="106"><div data-id="107" class="filter-label">PM Status</div><div data-id="108" id="filter-pm" style="display:flex;flex-direction:column;gap:2px;"></div></div>
+      <div data-id="109"><div data-id="110" class="filter-label">Vendor</div><select data-id="111" id="filter-vendor" class="filter-input"><option data-id="112" value="All">All Vendors</option></select></div>
+      <button data-id="113" id="btn-reset-filters" style="background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);border-radius:8px;padding:8px;font-size:12px;font-weight:600;color:#F87171;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;"><i data-id="114" data-lucide="rotate-ccw" class="w-4 h-4"></i>Reset All Filters</button>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main data-id="115" id="main-content" style="flex:1;padding:20px;overflow-y:auto;">
+    <div data-id="116" id="page-content"></div>
+  </main>
+</div>
+
+<!-- ADD INVOICE MODAL -->
+<div data-id="117" id="modal-add-invoice" class="modal-overlay" style="display:none;">
+  <div data-id="118" class="modal-card">
+    <div data-id="119" class="modal-gradient"></div>
+    <div data-id="120" style="padding:24px;">
+      <div data-id="121" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+        <h2 data-id="122" id="modal-add-title" style="font-size:18px;font-weight:700;">Add New Invoice</h2>
+        <button data-id="123" id="modal-add-close" style="background:none;border:none;color:var(--muted);cursor:pointer;"><i data-id="124" data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div data-id="125" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+        <div data-id="126"><label data-id="127" class="form-label">Invoice Number *</label><input data-id="128" type="text" id="inv-number" class="form-input" placeholder="INV-00001" /></div>
+        <div data-id="129"><label data-id="130" class="form-label">Invoice Date *</label><input data-id="131" type="date" id="inv-date" class="form-input" /></div>
+        <div data-id="132"><label data-id="133" class="form-label">Site Location *</label><select data-id="134" id="inv-site" class="form-input"><option data-id="135" value="">Select site...</option><option data-id="136" value="FC01 Monroe">FC01 Monroe</option><option data-id="137" value="FC211 E Cinci Spoke">FC211 E Cinci Spoke</option><option data-id="138" value="FC212 Columbus Spoke">FC212 Columbus Spoke</option><option data-id="139" value="FC213 Indianapolis Spoke">FC213 Indianapolis Spoke</option><option data-id="140" value="FC214 Louisville Spoke">FC214 Louisville Spoke</option><option data-id="141" value="FC215 MT Zion Spoke">FC215 MT Zion Spoke</option></select></div>
+        <div data-id="142"><label data-id="143" class="form-label">Service Type *</label><div data-id="144" style="display:flex;gap:8px;"><button data-id="145" class="toggle-btn selected" data-toggle="serviceType" data-value="Vendor">Vendor</button><button data-id="146" class="toggle-btn" data-toggle="serviceType" data-value="In-House">In-House</button></div></div>
+        <div data-id="147"><label data-id="148" class="form-label">Unit Number *</label><input data-id="149" type="text" id="inv-unit" class="form-input" placeholder="K1230001" list="unit-list" /><datalist data-id="150" id="unit-list"></datalist></div>
+        <div data-id="151"><label data-id="152" class="form-label">Vehicle Year</label><input data-id="153" type="text" id="inv-year" class="form-input" readonly placeholder="Auto-detected" /></div>
+        <div data-id="154"><label data-id="155" class="form-label">Mileage *</label><input data-id="156" type="number" id="inv-mileage" class="form-input" placeholder="0" /></div>
+        <div data-id="157"><label data-id="158" class="form-label">Repair Cost $ *</label><input data-id="159" type="number" id="inv-cost" class="form-input" step="0.01" placeholder="0.00" /></div>
+        <div data-id="160"><label data-id="161" class="form-label">Repair Category *</label><select data-id="162" id="inv-category" class="form-input"><option data-id="163" value="">Select category...</option></select></div>
+        <div data-id="164"><label data-id="165" class="form-label">Repair Description *</label><input data-id="166" type="text" id="inv-description" class="form-input" placeholder="Description..." list="desc-list" /><datalist data-id="167" id="desc-list"></datalist></div>
+        <div data-id="168"><label data-id="169" class="form-label">Vendor Name</label><input data-id="170" type="text" id="inv-vendor" class="form-input" placeholder="Vendor name..." list="vendor-list" /><datalist data-id="171" id="vendor-list"></datalist></div>
+        <div data-id="172"><label data-id="173" class="form-label">Warranty Status</label><div data-id="174" style="display:flex;gap:8px;"><button data-id="175" class="toggle-btn" data-toggle="warranty" data-value="Warranty">Warranty</button><button data-id="176" class="toggle-btn selected" data-toggle="warranty" data-value="Non-Warranty">Non-Warranty</button></div></div>
+        <div data-id="177" style="grid-column:span 2;"><label data-id="178" class="form-label">PM Status</label><div data-id="179" style="display:flex;gap:8px;"><button data-id="180" class="toggle-btn" data-toggle="pmStatus" data-value="PM Service">PM Service</button><button data-id="181" class="toggle-btn selected" data-toggle="pmStatus" data-value="Non-PM">Non-PM</button></div></div>
+      </div>
+      <div data-id="182" style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;">
+        <button data-id="183" id="btn-cancel-invoice" style="background:transparent;border:1px solid var(--border);border-radius:8px;padding:10px 20px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;">Cancel</button>
+        <button data-id="184" id="btn-save-another" style="background:rgba(0,180,216,0.15);border:1px solid #00B4D8;border-radius:8px;padding:10px 20px;font-size:13px;font-weight:600;color:#00B4D8;cursor:pointer;">Save &amp; Add Another</button>
+        <button data-id="185" id="btn-save-invoice" style="background:#00B4D8;border:none;border-radius:8px;padding:10px 20px;font-size:13px;font-weight:700;color:#fff;cursor:pointer;">Save Invoice</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CSV IMPORT MODAL -->
+<div data-id="186" id="modal-csv-import" class="modal-overlay" style="display:none;">
+  <div data-id="187" class="modal-card">
+    <div data-id="188" class="modal-gradient"></div>
+    <div data-id="189" style="padding:24px;">
+      <div data-id="190" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+        <h2 data-id="191" style="font-size:18px;font-weight:700;">Import CSV Data</h2>
+        <button data-id="192" id="modal-csv-close" style="background:none;border:none;color:var(--muted);cursor:pointer;"><i data-id="193" data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div data-id="194" style="margin-bottom:16px;"><button data-id="195" id="btn-download-template" style="background:rgba(0,180,216,0.1);border:1px solid rgba(0,180,216,0.3);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;color:#00B4D8;cursor:pointer;display:flex;align-items:center;gap:6px;"><i data-id="196" data-lucide="file-down" class="w-4 h-4"></i>Download Template</button></div>
+      <div data-id="197" style="display:flex;gap:0;margin-bottom:12px;">
+        <button data-id="198" class="tab-btn-import active" data-csv-tab="upload">Upload File</button>
+        <button data-id="199" class="tab-btn-import" data-csv-tab="paste">Paste CSV</button>
+      </div>
+      <div data-id="200" id="csv-tab-upload">
+        <div data-id="201" id="csv-drop-zone" class="drop-zone">
+          <div data-id="202" style="font-size:36px;opacity:0.3;margin-bottom:8px;"><i data-id="203" data-lucide="upload-cloud" class="w-10 h-10" style="display:inline-block;"></i></div>
+          <div data-id="204" style="font-size:14px;font-weight:600;color:var(--text);margin-bottom:4px;">Drop CSV file here or click to browse</div>
+          <div data-id="205" style="font-size:12px;color:var(--muted);">Supports .csv files</div>
+          <input data-id="206" type="file" id="csv-file-input" accept=".csv" style="display:none;" />
+        </div>
+      </div>
+      <div data-id="207" id="csv-tab-paste" style="display:none;">
+        <textarea data-id="208" id="csv-paste-area" class="form-input" style="min-height:200px;font-family:monospace;font-size:11px;" placeholder="Paste CSV data here..."></textarea>
+        <button data-id="209" id="btn-parse-pasted" style="margin-top:8px;background:#00B4D8;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:600;color:#fff;cursor:pointer;">Parse Pasted Data</button>
+      </div>
+      <div data-id="210" id="csv-preview-container" style="display:none;margin-top:16px;">
+        <div data-id="211" style="font-size:13px;font-weight:600;margin-bottom:8px;">Preview (<span data-id="212" id="csv-preview-count">0</span> records)</div>
+        <div data-id="213" style="overflow-x:auto;max-height:300px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">
+          <table data-id="214" class="data-table" id="csv-preview-table">
+            <thead data-id="215"><tr data-id="216"><th data-id="217">Status</th><th data-id="218">Invoice #</th><th data-id="219">Unit</th><th data-id="220">Date</th><th data-id="221">Mileage</th><th data-id="222">Category</th><th data-id="223">Cost</th><th data-id="224">Site</th></tr></thead>
+            <tbody data-id="225" id="csv-preview-body"></tbody>
+          </table>
+        </div>
+        <div data-id="226" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button data-id="227" id="btn-cancel-import" style="background:transparent;border:1px solid var(--border);border-radius:8px;padding:10px 20px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;">Cancel</button>
+          <button data-id="228" id="btn-confirm-import" style="background:#00B4D8;border:none;border-radius:8px;padding:10px 20px;font-size:13px;font-weight:700;color:#fff;cursor:pointer;">Import Records</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CONFIRM DIALOG -->
+<div data-id="229" id="modal-confirm" class="modal-overlay" style="display:none;">
+  <div data-id="230" class="modal-card" style="max-width:420px;">
+    <div data-id="231" class="modal-gradient"></div>
+    <div data-id="232" style="padding:24px;">
+      <h2 data-id="233" id="confirm-title" style="font-size:16px;font-weight:700;margin-bottom:12px;">Confirm</h2>
+      <p data-id="234" id="confirm-message" style="font-size:13px;color:var(--muted);margin-bottom:20px;"></p>
+      <div data-id="235" style="display:flex;justify-content:flex-end;gap:10px;">
+        <button data-id="236" id="confirm-cancel" style="background:transparent;border:1px solid var(--border);border-radius:8px;padding:10px 20px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;">Cancel</button>
+        <button data-id="237" id="confirm-yes" style="background:#F87171;border:none;border-radius:8px;padding:10px 20px;font-size:13px;font-weight:700;color:#fff;cursor:pointer;">Yes, Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div data-id="238" class="toast-container" id="toast-container"></div>
+
+<!-- FOOTER -->
+<footer data-id="239" style="background:var(--sidebar);border-top:1px solid var(--border);padding:12px 20px;text-align:center;">
+  <span data-id="240" id="footer-text" style="font-size:11px;color:var(--muted);">Fleet Maintenance Intelligence Dashboard • Built for Transportation Managers • Made by Copilot</span>
+</footer>
+
+<script>
+// ============ GUARD LUCIDE ============
+if (typeof lucide !== "undefined" && typeof lucide.createIcons === "function") lucide.createIcons();
+
+// ============ FIREBASE INIT ============
+const firebaseConfig = {
+  apiKey: "AIzaSyDFchrqGFltFb3Mh5pXQo4dTr8sJojA15E",
+  authDomain: "krogerfleetdashboard.firebaseapp.com",
+  projectId: "krogerfleetdashboard",
+  storageBucket: "krogerfleetdashboard.firebasestorage.app",
+  messagingSenderId: "604057382592",
+  appId: "1:604057382592:web:4cc1368b74eda3e1878725"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const INVOICES_COL = "invoices";
+
+// ============ CONSTANTS ============
+const SITE_LOCATIONS = [
+  {code:"FC01",name:"FC01 Monroe"},{code:"FC211",name:"FC211 E Cinci Spoke"},{code:"FC212",name:"FC212 Columbus Spoke"},
+  {code:"FC213",name:"FC213 Indianapolis Spoke"},{code:"FC214",name:"FC214 Louisville Spoke"},{code:"FC215",name:"FC215 MT Zion Spoke"}
+];
+const DEFAULT_SITE = "FC01 Monroe";
+const CATEGORY_NAMES = ["Preventive Maintenance","Oil Service","Tires","Brakes","Battery","Electrical","Engine","Cooling System","Transmission","Suspension","HVAC","Other Mechanical"];
+const CATEGORY_DESCS = {
+  "Preventive Maintenance":["Preventive Maintenance Service","PM Inspection","Annual PM Check","DOT Inspection"],
+  "Oil Service":["Oil Change & Filter","Synthetic Oil Change","Oil Change - Full Service"],
+  "Tires":["Tire Rotation","Tire Replacement","Flat Tire Repair"],
+  "Brakes":["Brake Pad Replacement","Brake Drum Replacement","Brake Inspection"],
+  "Battery":["Battery Replacement","Battery Test & Replacement"],
+  "Electrical":["Alternator Replacement","Starter Motor Replacement","Wiring Harness Repair"],
+  "Engine":["Engine Tune-Up","Fuel Injector Cleaning","Engine Diagnostic"],
+  "Cooling System":["Radiator Flush & Fill","Thermostat Replacement","Water Pump Replacement"],
+  "Transmission":["Transmission Service","Transmission Fluid Change","Clutch Replacement"],
+  "Suspension":["Shock Absorber Replacement","Alignment Service","Ball Joint Replacement"],
+  "HVAC":["A/C Recharge","A/C Compressor Replacement","Heater Core Repair"],
+  "Other Mechanical":["Fuel System Cleaning","Exhaust System Repair","Mirror Replacement"]
+};
+const PM_CATEGORIES = ["Preventive Maintenance","Oil Service"];
+const CHART_COLORS = ['#00B4D8','#F59E0B','#34D399','#F87171','#A78BFA','#FB923C','#60A5FA','#4ADE80','#E879F9','#FCD34D','#F472B6','#94A3B8'];
+const ALL_YEARS_RANGE = [2020,2021,2022,2023,2024,2025,2026,2027];
+const MILEAGE_BANDS = [
+  {label:"0–10K",min:0,max:10000},{label:"10K–20K",min:10001,max:20000},{label:"20K–30K",min:20001,max:30000},
+  {label:"30K–40K",min:30001,max:40000},{label:"40K–50K",min:40001,max:50000},{label:"50K–60K",min:50001,max:60000},
+  {label:"60K–70K",min:60001,max:70000},{label:"70K–80K",min:70001,max:80000},{label:"80K–90K",min:80001,max:90000},
+  {label:"90K–100K",min:90001,max:100000},{label:"100K–120K",min:100001,max:120000},{label:"120K–140K",min:120001,max:140000},
+  {label:"140K–160K",min:140001,max:160000},{label:"160K–180K",min:160001,max:180000},{label:"180K–200K",min:180001,max:200000},
+  {label:"200K+",min:200001,max:999999}
+];
+const SITE_STORAGE_KEY = "fleet_my_site";
+
+// ============ STATE ============
+let ALL_INVOICES = [];
+const chartInstances = {};
+let confirmCallback = null;
+let csvPreviewData = [];
+
+const state = {
+  currentPage: 'overview',
+  filters: { years: [], dateStart: '2020-01-01', dateEnd: '2035-12-31', categories: [...CATEGORY_NAMES], warranty: 'All', pm: 'All', vendor: 'All', serviceType: 'All' },
+  globalSiteFilter: 'All',
+  selectedUnit: null,
+  selectedMileageBand: 'All',
+  predictiveUnit: null,
+  predictiveMileage: null,
+  editingInvoice: null,
+  manageSort: { col: 'invoiceDate', dir: 'desc' }
+};
+
+// ============ SITE SELECTION ============
+function getSavedSite() { try { return localStorage.getItem(SITE_STORAGE_KEY); } catch(e) { return null; } }
+function saveSiteChoice(s) { try { localStorage.setItem(SITE_STORAGE_KEY, s); } catch(e) {} }
+function clearSiteChoice() { try { localStorage.removeItem(SITE_STORAGE_KEY); } catch(e) {} }
+
+function updateSiteBadge() {
+  const badge = document.getElementById('site-badge');
+  const saved = getSavedSite();
+  if (!saved) { badge.textContent = ''; badge.style.display = 'none'; return; }
+  badge.style.display = 'inline-flex';
+  if (saved === 'All') { badge.textContent = '👁 Leadership'; badge.className = 'leadership'; badge.id = 'site-badge'; }
+  else { badge.textContent = saved; badge.className = ''; badge.id = 'site-badge'; }
+}
+
+function applySiteToUI(site) {
+  const sf = document.getElementById('global-site-filter');
+  if (site === 'All') { sf.value = 'All'; sf.disabled = false; state.globalSiteFilter = 'All'; }
+  else { sf.value = site; sf.disabled = true; state.globalSiteFilter = site; }
+  updateSiteBadge();
+}
+
+function showSiteScreen() { document.getElementById('site-selection-screen').style.display = 'flex'; iconsRefresh(); }
+function hideSiteScreen() { document.getElementById('site-selection-screen').style.display = 'none'; }
+
+function handleSitePick(site) { saveSiteChoice(site); hideSiteScreen(); applySiteToUI(site); refreshDashboard(); }
+
+function iconsRefresh() {
+  if (typeof lucide !== "undefined" && typeof lucide.createIcons === "function") lucide.createIcons();
+}
+
+// ============ SYNC STATUS ============
+function setSyncStatus(s) {
+  const el = document.getElementById('sync-status');
+  if (!el) return;
+  if (s === 'syncing') { el.textContent = '⏳ Syncing'; el.style.background = 'rgba(245,158,11,0.15)'; el.style.color = '#F59E0B'; el.style.borderColor = 'rgba(245,158,11,0.3)'; }
+  else if (s === 'live') { el.textContent = '🟢 Live'; el.style.background = 'rgba(52,211,153,0.15)'; el.style.color = '#34D399'; el.style.borderColor = 'rgba(52,211,153,0.3)'; }
+  else if (s === 'local') { el.textContent = '💾 Local'; el.style.background = 'rgba(96,165,250,0.15)'; el.style.color = '#60A5FA'; el.style.borderColor = 'rgba(96,165,250,0.3)'; }
+  else { el.textContent = '🔴 Error'; el.style.background = 'rgba(248,113,113,0.15)'; el.style.color = '#F87171'; el.style.borderColor = 'rgba(248,113,113,0.3)'; }
+}
+
+// ============ DATA PERSISTENCE (Firebase Firestore) ============
+async function loadInvoices() {
+  setSyncStatus('syncing');
+  try {
+    const snap = await db.collection(INVOICES_COL).get();
+    ALL_INVOICES = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    ALL_INVOICES.forEach(r => { if (!r.siteLocation) r.siteLocation = DEFAULT_SITE; });
+    setSyncStatus('live');
+  } catch(e) {
+    console.error(e);
+    ALL_INVOICES = [];
+    setSyncStatus('error');
+  }
+}
+
+async function saveInvoice(invoice) {
+  if (!invoice.siteLocation) invoice.siteLocation = getDefaultSiteForInvoice();
+  try {
+    await db.collection(INVOICES_COL).doc(invoice.id).set(invoice);
+    const idx = ALL_INVOICES.findIndex(r => r.id === invoice.id);
+    if (idx >= 0) ALL_INVOICES[idx] = invoice; else ALL_INVOICES.push(invoice);
+    setSyncStatus('live');
+  } catch(e) { setSyncStatus('error'); }
+}
+
+function getDefaultSiteForInvoice() {
+  const saved = getSavedSite();
+  if (saved && saved !== 'All') return saved;
+  return DEFAULT_SITE;
+}
+
+async function deleteInvoiceById(id) {
+  try {
+    await db.collection(INVOICES_COL).doc(id).delete();
+    ALL_INVOICES = ALL_INVOICES.filter(r => r.id !== id);
+    setSyncStatus('live');
+  } catch(e) { setSyncStatus('error'); }
+}
+
+async function clearAllData() {
+  try {
+    const snap = await db.collection(INVOICES_COL).get();
+    const batch = db.batch();
+    snap.docs.forEach(doc => batch.delete(doc.ref));
+    await batch.commit();
+    ALL_INVOICES = [];
+    setSyncStatus('live');
+  } catch(e) { setSyncStatus('error'); }
+}
+
+// ============ HELPERS ============
+function getVehicleYear(unit) {
+  if (!unit) return '';
+  const u = unit.toUpperCase();
+  for (let y = 2020; y <= 2027; y++) { if (u.startsWith('K' + (y - 1900))) return y; }
+  return '';
+}
+function getServiceType(r) { return r.serviceType || 'Vendor'; }
+function getSiteLocation(r) { return r.siteLocation || DEFAULT_SITE; }
+function getMileageBand(miles) { for (const b of MILEAGE_BANDS) { if (miles >= b.min && miles <= b.max) return b.label; } return 'Unknown'; }
+function generateId() { return 'inv_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9); }
+function getNextInvoiceNumber() {
+  let max = 0;
+  ALL_INVOICES.forEach(r => { const m = (r.invoiceNumber || '').match(/(\d+)$/); if (m) max = Math.max(max, parseInt(m[1])); });
+  return 'INV-' + String(max + 1).padStart(5, '0');
+}
+function getAllUnits() { return [...new Set(ALL_INVOICES.map(r => r.unitNumber).filter(Boolean))].sort(); }
+function getAllVendors() { return [...new Set(ALL_INVOICES.map(r => r.vendorName).filter(Boolean))].sort(); }
+function modeOf(arr) { if (!arr.length) return ''; const freq = {}; arr.forEach(v => freq[v] = (freq[v]||0)+1); return Object.keys(freq).reduce((a,b) => freq[a]>freq[b]?a:b); }
+const fmt = v => '$' + Number(v||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});
+const fmtFull = v => '$' + Number(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtNum = v => Number(v||0).toLocaleString('en-US');
+function fmtDate(d) { if (!d) return ''; const dt = new Date(d + 'T00:00:00'); return dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+
+function filteredInvoices() {
+  return ALL_INVOICES.filter(r => {
+    if (state.globalSiteFilter !== 'All' && getSiteLocation(r) !== state.globalSiteFilter) return false;
+    const yr = getVehicleYear(r.unitNumber);
+    if (state.filters.years.length && yr && !state.filters.years.includes(yr)) return false;
+    if (r.invoiceDate && r.invoiceDate < state.filters.dateStart) return false;
+    if (r.invoiceDate && r.invoiceDate > state.filters.dateEnd) return false;
+    if (!state.filters.categories.includes(r.repairCategory)) return false;
+    if (state.filters.warranty === 'Warranty' && r.warrantyStatus !== 'Warranty') return false;
+    if (state.filters.warranty === 'Non-Warranty' && r.warrantyStatus !== 'Non-Warranty') return false;
+    if (state.filters.pm === 'PM' && r.pmStatus !== 'PM Service') return false;
+    if (state.filters.pm === 'Non-PM' && r.pmStatus !== 'Non-PM') return false;
+    if (state.filters.serviceType === 'Vendor' && getServiceType(r) !== 'Vendor') return false;
+    if (state.filters.serviceType === 'In-House' && getServiceType(r) !== 'In-House') return false;
+    if (state.filters.vendor !== 'All' && r.vendorName !== state.filters.vendor) return false;
+    return true;
+  });
+}
+
+function destroyChart(key) { if (chartInstances[key]) { chartInstances[key].destroy(); delete chartInstances[key]; } }
+function darkChartOpts(extra) {
+  return Object.assign({
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#F0F6FC', font: { size: 11, family: 'Inter' } } }, tooltip: { backgroundColor: '#1C2333', titleColor: '#F0F6FC', bodyColor: '#F0F6FC', borderColor: '#30363D', borderWidth: 1, cornerRadius: 8 } },
+    scales: { x: { ticks: { color: '#8B949E', font: { size: 10 } }, grid: { color: 'rgba(48,54,61,0.5)' } }, y: { ticks: { color: '#8B949E', font: { size: 10 } }, grid: { color: 'rgba(48,54,61,0.5)' } } }
+  }, extra);
+}
+
+function showToast(msg, type) {
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = 'toast ' + (type || 'info');
+  const icons = { success: 'check-circle', error: 'alert-circle', info: 'info', warning: 'alert-triangle' };
+  t.innerHTML = '<i data-lucide="'+(icons[type]||'info')+'" class="w-5 h-5" style="flex-shrink:0;"></i><span>'+msg+'</span>';
+  c.appendChild(t);
+  iconsRefresh();
+  setTimeout(() => { t.style.animation = 'toastOut 0.3s ease forwards'; setTimeout(() => t.remove(), 300); }, 4000);
+}
+
+function showConfirm(title, msg, onYes) {
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-message').textContent = msg;
+  document.getElementById('modal-confirm').style.display = 'flex';
+  confirmCallback = onYes;
+}
+
+// ============ FILTERS ============
+function buildFilters() {
+  const yc = document.getElementById('filter-years');
+  yc.innerHTML = ALL_YEARS_RANGE.map(y => '<label class="filter-checkbox"><input type="checkbox" data-year="'+y+'">'+y+'</label>').join('');
+  yc.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
+    state.filters.years = [...yc.querySelectorAll('input:checked')].map(c => parseInt(c.dataset.year));
+    refreshDashboard();
+  }));
+  const cc = document.getElementById('filter-categories');
+  cc.innerHTML = CATEGORY_NAMES.map(c => '<label class="filter-checkbox"><input type="checkbox" data-cat="'+c+'" '+(state.filters.categories.includes(c)?'checked':'')+'>'+c+'</label>').join('');
+  cc.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
+    state.filters.categories = [...cc.querySelectorAll('input:checked')].map(c => c.dataset.cat);
+    refreshDashboard();
+  }));
+  const wc = document.getElementById('filter-warranty');
+  wc.innerHTML = '';
+  ['All','Warranty','Non-Warranty'].forEach(v => { wc.innerHTML += '<label class="filter-checkbox"><input type="radio" name="f-warranty" value="'+v+'" '+(state.filters.warranty===v?'checked':'')+'>'+v+'</label>'; });
+  wc.querySelectorAll('input').forEach(r => r.addEventListener('change', () => { state.filters.warranty = r.value; refreshDashboard(); }));
+  const sc = document.getElementById('filter-service-type');
+  sc.innerHTML = '';
+  ['All','Vendor','In-House'].forEach(v => { sc.innerHTML += '<label class="filter-checkbox"><input type="radio" name="f-stype" value="'+v+'" '+(state.filters.serviceType===v?'checked':'')+'>'+v+'</label>'; });
+  sc.querySelectorAll('input').forEach(r => r.addEventListener('change', () => { state.filters.serviceType = r.value; refreshDashboard(); }));
+  const pc = document.getElementById('filter-pm');
+  pc.innerHTML = '';
+  ['All','PM','Non-PM'].forEach(v => { pc.innerHTML += '<label class="filter-checkbox"><input type="radio" name="f-pm" value="'+v+'" '+(state.filters.pm===v?'checked':'')+'>'+v+'</label>'; });
+  pc.querySelectorAll('input').forEach(r => r.addEventListener('change', () => { state.filters.pm = r.value; refreshDashboard(); }));
+}
+
+function updateVendorFilter() {
+  const sel = document.getElementById('filter-vendor');
+  const vendors = getAllVendors();
+  sel.innerHTML = '<option value="All">All Vendors</option>' + vendors.map(v => '<option value="'+v+'" '+(state.filters.vendor===v?'selected':'')+'>'+v+'</option>').join('');
+}
+
+// ============ REFRESH DASHBOARD ============
+function refreshDashboard() {
+  const data = filteredInvoices();
+  const el = document.getElementById('page-content');
+  document.getElementById('record-counter').textContent = ALL_INVOICES.length + ' records';
+  const footerUnits = [...new Set(ALL_INVOICES.map(r=>r.unitNumber).filter(Boolean))].length;
+  document.getElementById('footer-text').textContent = 'Fleet Maintenance Intelligence Dashboard • Built for Transportation Managers • '+footerUnits+' Vehicles | '+ALL_INVOICES.length+' Invoices • Made by Copilot';
+  updateVendorFilter();
+  switch (state.currentPage) {
+    case 'overview': renderOverview(el, data); break;
+    case 'unit-history': renderUnitHistory(el, data); break;
+    case 'mileage': renderMileage(el, data); break;
+    case 'predictive': renderPredictive(el, data); break;
+    case 'reliability': renderReliability(el, data); break;
+    case 'manage': renderManageData(el, data); break;
+  }
+  iconsRefresh();
+}
+
+// ---- OVERVIEW ----
+function renderOverview(el, data) {
+  const totalSpend = data.reduce((s,r) => s + (parseFloat(r.repairCost)||0), 0);
+  const totalInv = data.length;
+  const totalUnits = [...new Set(data.map(r=>r.unitNumber).filter(Boolean))].length;
+  const avgCost = totalInv ? totalSpend/totalInv : 0;
+  const pmCount = data.filter(r => PM_CATEGORIES.includes(r.repairCategory)).length;
+  const warCount = data.filter(r => r.warrantyStatus === 'Warranty').length;
+  const nonWarCount = data.filter(r => r.warrantyStatus !== 'Warranty').length;
+  const vendorSpend = data.filter(r=>getServiceType(r)==='Vendor').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const inhouseSpend = data.filter(r=>getServiceType(r)==='In-House').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const savings = vendorSpend > 0 ? ((vendorSpend - inhouseSpend)/vendorSpend*100) : 0;
+
+  el.innerHTML = '<div style="background:rgba(0,180,216,0.08);border:1px solid rgba(0,180,216,0.3);border-radius:12px;padding:16px 20px;margin-bottom:16px;display:flex;align-items:center;gap:12px;">'+
+    (data.length === 0 ? '<i data-lucide="info" class="w-5 h-5" style="color:#00B4D8;flex-shrink:0;"></i><div><div style="font-size:13px;font-weight:600;color:#00B4D8;">Firebase Connected — Database is Empty</div><div style="font-size:12px;color:var(--muted);margin-top:2px;">Add your first invoice using the + Add Invoice button, or import a CSV file to populate your dashboard.</div></div>' : '<i data-lucide="check-circle" class="w-5 h-5" style="color:#34D399;flex-shrink:0;"></i><div><div style="font-size:13px;font-weight:600;color:#34D399;">🔥 Firebase Live — '+data.length+' records loaded</div></div>')+'</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px;">'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Spend</div><div style="font-size:22px;font-weight:700;color:#00B4D8;">'+fmt(totalSpend)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Invoices</div><div style="font-size:22px;font-weight:700;color:#F59E0B;">'+fmtNum(totalInv)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Units</div><div style="font-size:22px;font-weight:700;color:#34D399;">'+fmtNum(totalUnits)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Avg Cost</div><div style="font-size:22px;font-weight:700;color:#A78BFA;">'+fmt(avgCost)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">PM Services</div><div style="font-size:22px;font-weight:700;color:#34D399;">'+fmtNum(pmCount)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Warranty</div><div style="font-size:22px;font-weight:700;color:#60A5FA;">'+fmtNum(warCount)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Non-Warranty</div><div style="font-size:22px;font-weight:700;color:#F87171;">'+fmtNum(nonWarCount)+'</div></div></div>'+
+    '<div class="yoy-section-header" style="margin-bottom:16px;"><div style="font-size:14px;font-weight:700;margin-bottom:8px;"><i data-lucide="trending-up" class="w-4 h-4" style="display:inline-block;vertical-align:middle;color:#00B4D8;"></i> Year-Over-Year Analysis</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Spend</div><div style="font-size:18px;font-weight:700;color:#00B4D8;">'+fmt(totalSpend)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Vendor Spend</div><div style="font-size:18px;font-weight:700;color:#F59E0B;">'+fmt(vendorSpend)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">In-House Spend</div><div style="font-size:18px;font-weight:700;color:#34D399;">'+fmt(inhouseSpend)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">In-House Savings</div><div style="font-size:18px;font-weight:700;color:#A78BFA;">'+savings.toFixed(1)+'%</div></div></div></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;">'+
+    '<div class="chart-container"><div class="chart-title">YOY Spend: Vendor vs In-House</div><div style="height:260px;"><canvas id="chart-yoy-stacked"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Monthly Spend by Category</div><div style="height:260px;"><canvas id="chart-monthly-category"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Monthly Spend &amp; Invoice Volume</div><div style="height:260px;"><canvas id="chart-monthly"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Category Spend Distribution</div><div style="height:260px;"><canvas id="chart-cat-donut"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Top Categories by Frequency</div><div style="height:260px;"><canvas id="chart-cat-freq"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Top Categories by Cost</div><div style="height:260px;"><canvas id="chart-cat-cost"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Warranty vs Non-Warranty by Year</div><div style="height:260px;"><canvas id="chart-warranty-year"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Spend by Vehicle Year</div><div style="height:260px;"><canvas id="chart-spend-year"></canvas></div></div></div>';
+  renderOverviewCharts(data);
+}
+
+function renderOverviewCharts(data) {
+  const years = data.length ? [...new Set(data.map(r=>{const d=r.invoiceDate;return d?d.substring(0,4):null}).filter(Boolean))].sort() : ['2024','2025','2026'];
+  const chartYears = years.length ? years : ['No Data'];
+
+  const vendorByYear = chartYears.map(y=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(y)&&getServiceType(r)==='Vendor').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  const inhouseByYear = chartYears.map(y=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(y)&&getServiceType(r)==='In-House').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  destroyChart('chart-yoy-stacked');
+  const c1 = document.getElementById('chart-yoy-stacked');
+  if(c1) chartInstances['chart-yoy-stacked'] = new Chart(c1,{type:'bar',data:{labels:chartYears,datasets:[{label:'Vendor',data:vendorByYear,backgroundColor:'#00B4D8'},{label:'In-House',data:inhouseByYear,backgroundColor:'#F59E0B'}]},options:Object.assign(darkChartOpts(),{scales:{x:{stacked:true,ticks:{color:'#8B949E'},grid:{color:'rgba(48,54,61,0.5)'}},y:{stacked:true,ticks:{color:'#8B949E',callback:v=>'$'+v.toLocaleString()},grid:{color:'rgba(48,54,61,0.5)'}}}})});
+
+  const months=[];data.forEach(r=>{if(r.invoiceDate){const m=r.invoiceDate.substring(0,7);if(!months.includes(m))months.push(m);}});months.sort();
+  const chartMonths = months.length ? months : ['No Data'];
+  const activeCats=[...new Set(data.map(r=>r.repairCategory))];
+  destroyChart('chart-monthly-category');
+  const c2=document.getElementById('chart-monthly-category');
+  if(c2) chartInstances['chart-monthly-category']=new Chart(c2,{type:'line',data:{labels:chartMonths,datasets:activeCats.length ? activeCats.slice(0,8).map((cat,i)=>({label:cat,data:chartMonths.map(m=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(m)&&r.repairCategory===cat).reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0)),borderColor:CHART_COLORS[i%CHART_COLORS.length],backgroundColor:'transparent',tension:0.3,pointRadius:2})) : [{label:'No Data',data:[0],borderColor:'#30363D',backgroundColor:'transparent'}]},options:darkChartOpts()});
+
+  const monthlySpend=chartMonths.map(m=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(m)).reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  const monthlyCount=chartMonths.map(m=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(m)).length);
+  destroyChart('chart-monthly');
+  const c3=document.getElementById('chart-monthly');
+  if(c3) chartInstances['chart-monthly']=new Chart(c3,{type:'bar',data:{labels:chartMonths,datasets:[{label:'Spend',data:monthlySpend,backgroundColor:'#00B4D8',yAxisID:'y'},{label:'Invoices',data:monthlyCount,type:'line',borderColor:'#F59E0B',backgroundColor:'transparent',yAxisID:'y1',tension:0.3,pointRadius:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#F0F6FC',font:{size:11}}},tooltip:{backgroundColor:'#1C2333',titleColor:'#F0F6FC',bodyColor:'#F0F6FC',borderColor:'#30363D',borderWidth:1}},scales:{x:{ticks:{color:'#8B949E'},grid:{color:'rgba(48,54,61,0.5)'}},y:{position:'left',ticks:{color:'#8B949E',callback:v=>'$'+v.toLocaleString()},grid:{color:'rgba(48,54,61,0.5)'}},y1:{position:'right',ticks:{color:'#8B949E'},grid:{drawOnChartArea:false}}}}});
+
+  const catSpend={};data.forEach(r=>{catSpend[r.repairCategory]=(catSpend[r.repairCategory]||0)+(parseFloat(r.repairCost)||0);});
+  const catLabels=Object.keys(catSpend).sort((a,b)=>catSpend[b]-catSpend[a]);
+  destroyChart('chart-cat-donut');
+  const c4=document.getElementById('chart-cat-donut');
+  if(c4) chartInstances['chart-cat-donut']=new Chart(c4,{type:'doughnut',data:{labels:catLabels.length ? catLabels : ['No Data'],datasets:[{data:catLabels.length ? catLabels.map(c=>catSpend[c]) : [1],backgroundColor:catLabels.length ? catLabels.map((_,i)=>CHART_COLORS[i%CHART_COLORS.length]) : ['#30363D']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{color:'#F0F6FC',font:{size:10},boxWidth:12}},tooltip:{backgroundColor:'#1C2333',titleColor:'#F0F6FC',bodyColor:'#F0F6FC',callbacks:{label:ctx=>' '+ctx.label+': $'+ctx.raw.toLocaleString()}}}}});
+
+  const catFreq={};data.forEach(r=>{catFreq[r.repairCategory]=(catFreq[r.repairCategory]||0)+1;});
+  const freqLabels=Object.keys(catFreq).sort((a,b)=>catFreq[b]-catFreq[a]).slice(0,8);
+  destroyChart('chart-cat-freq');
+  const c5=document.getElementById('chart-cat-freq');
+  if(c5) chartInstances['chart-cat-freq']=new Chart(c5,{type:'bar',data:{labels:freqLabels.length ? freqLabels : ['No Data'],datasets:[{data:freqLabels.length ? freqLabels.map(c=>catFreq[c]) : [0],backgroundColor:freqLabels.length ? CHART_COLORS.slice(0,freqLabels.length) : ['#30363D']}]},options:Object.assign(darkChartOpts(),{indexAxis:'y',plugins:{legend:{display:false}}})});
+
+  const costLabels=Object.keys(catSpend).sort((a,b)=>catSpend[b]-catSpend[a]).slice(0,8);
+  destroyChart('chart-cat-cost');
+  const c6=document.getElementById('chart-cat-cost');
+  if(c6) chartInstances['chart-cat-cost']=new Chart(c6,{type:'bar',data:{labels:costLabels.length ? costLabels : ['No Data'],datasets:[{data:costLabels.length ? costLabels.map(c=>catSpend[c]) : [0],backgroundColor:costLabels.length ? CHART_COLORS.slice(0,costLabels.length) : ['#30363D']}]},options:Object.assign(darkChartOpts(),{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#8B949E',callback:v=>'$'+v.toLocaleString()},grid:{color:'rgba(48,54,61,0.5)'}},y:{ticks:{color:'#8B949E'},grid:{color:'rgba(48,54,61,0.5)'}}}})});
+
+  const warByYear=chartYears.map(y=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(y)&&r.warrantyStatus==='Warranty').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  const nonWarByYear=chartYears.map(y=>data.filter(r=>r.invoiceDate&&r.invoiceDate.startsWith(y)&&r.warrantyStatus!=='Warranty').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  destroyChart('chart-warranty-year');
+  const c7=document.getElementById('chart-warranty-year');
+  if(c7) chartInstances['chart-warranty-year']=new Chart(c7,{type:'bar',data:{labels:chartYears,datasets:[{label:'Warranty',data:warByYear,backgroundColor:'#60A5FA'},{label:'Non-Warranty',data:nonWarByYear,backgroundColor:'#F87171'}]},options:Object.assign(darkChartOpts(),{scales:{x:{stacked:true,ticks:{color:'#8B949E'},grid:{color:'rgba(48,54,61,0.5)'}},y:{stacked:true,ticks:{color:'#8B949E',callback:v=>'$'+v.toLocaleString()},grid:{color:'rgba(48,54,61,0.5)'}}}})});
+
+  const vYears=ALL_YEARS_RANGE.filter(y=>data.some(r=>getVehicleYear(r.unitNumber)===y));
+  const chartVYears = vYears.length ? vYears : ALL_YEARS_RANGE.slice(0,4);
+  const spendByVY=chartVYears.map(y=>data.filter(r=>getVehicleYear(r.unitNumber)===y).reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  destroyChart('chart-spend-year');
+  const c8=document.getElementById('chart-spend-year');
+  if(c8) chartInstances['chart-spend-year']=new Chart(c8,{type:'bar',data:{labels:chartVYears,datasets:[{data:spendByVY,backgroundColor:'#A78BFA'}]},options:Object.assign(darkChartOpts(),{plugins:{legend:{display:false}},scales:{y:{ticks:{color:'#8B949E',callback:v=>'$'+v.toLocaleString()},grid:{color:'rgba(48,54,61,0.5)'}},x:{ticks:{color:'#8B949E'},grid:{color:'rgba(48,54,61,0.5)'}}}})});
+}
+
+// ---- UNIT HISTORY ----
+function renderUnitHistory(el, data) {
+  const units=getAllUnits();
+  if(!units.length){el.innerHTML='<div style="text-align:center;padding:60px 20px;"><i data-lucide="truck" class="w-16 h-16" style="opacity:0.2;display:inline-block;margin-bottom:16px;"></i><div style="font-size:16px;font-weight:600;">No unit data</div><div style="font-size:13px;color:var(--muted);">Add invoices to see unit history.</div></div>';return;}
+  if(!state.selectedUnit||!units.includes(state.selectedUnit))state.selectedUnit=units[0];
+  const unitData=data.filter(r=>r.unitNumber===state.selectedUnit).sort((a,b)=>(a.invoiceDate||'').localeCompare(b.invoiceDate||''));
+  const totalCost=unitData.reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const lastMileage=unitData.length?Math.max(...unitData.map(r=>parseInt(r.mileage)||0)):0;
+  const topCat=modeOf(unitData.map(r=>r.repairCategory));
+  const vYear=getVehicleYear(state.selectedUnit)||'—';
+
+  el.innerHTML='<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;"><div style="font-size:16px;font-weight:700;"><i data-lucide="truck" class="w-5 h-5" style="display:inline-block;vertical-align:middle;color:#00B4D8;"></i> Unit History</div><select id="unit-selector" class="site-filter-select">'+units.map(u=>'<option value="'+u+'" '+(u===state.selectedUnit?'selected':'')+'>'+u+'</option>').join('')+'</select></div>'+
+    '<div class="kpi-card" style="margin-bottom:16px;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px;">'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Unit</div><div style="font-size:18px;font-weight:700;color:#00B4D8;">'+state.selectedUnit+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Year</div><div style="font-size:18px;font-weight:700;color:#F59E0B;">'+vYear+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Spend</div><div style="font-size:18px;font-weight:700;color:#34D399;">'+fmt(totalCost)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Last Mileage</div><div style="font-size:18px;font-weight:700;color:#A78BFA;">'+fmtNum(lastMileage)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Invoices</div><div style="font-size:18px;font-weight:700;color:#FB923C;">'+unitData.length+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Top Category</div><div style="font-size:14px;font-weight:700;color:#60A5FA;">'+(topCat||'—')+'</div></div></div></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:16px;">'+
+    '<div class="chart-container"><div class="chart-title">Cost Over Time</div><div style="height:240px;"><canvas id="chart-unit-cost"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Repairs by Category</div><div style="height:240px;"><canvas id="chart-unit-cat"></canvas></div></div></div>'+
+    '<div style="font-size:14px;font-weight:700;margin-bottom:8px;">Repair Timeline</div><div id="unit-timeline" style="margin-bottom:16px;"></div>'+
+    '<div style="font-size:14px;font-weight:700;margin-bottom:8px;">Full Service Record</div><div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Date</th><th>Invoice #</th><th>Category</th><th>Description</th><th>Mileage</th><th>Cost</th><th>Vendor</th><th>Service</th><th>Warranty</th><th>Site</th></tr></thead><tbody>'+
+    unitData.map(r=>'<tr><td>'+fmtDate(r.invoiceDate)+'</td><td>'+(r.invoiceNumber||'')+'</td><td><span class="badge badge-cyan">'+(r.repairCategory||'')+'</span></td><td>'+(r.repairDescription||'')+'</td><td>'+fmtNum(r.mileage)+'</td><td>'+fmtFull(r.repairCost)+'</td><td>'+(r.vendorName||'—')+'</td><td>'+getServiceType(r)+'</td><td><span class="badge '+(r.warrantyStatus==='Warranty'?'badge-green':'badge-amber')+'">'+(r.warrantyStatus||'')+'</span></td><td>'+getSiteLocation(r)+'</td></tr>').join('')+'</tbody></table></div>';
+
+  const tl=document.getElementById('unit-timeline');
+  tl.innerHTML=unitData.slice(-10).reverse().map((r,i)=>'<div style="display:flex;gap:12px;"><div style="display:flex;flex-direction:column;align-items:center;"><div class="timeline-dot" style="background:'+CHART_COLORS[CATEGORY_NAMES.indexOf(r.repairCategory)%CHART_COLORS.length]+';"></div>'+(i<Math.min(unitData.length,10)-1?'<div class="timeline-line" style="flex:1;min-height:20px;"></div>':'')+'</div><div style="padding-bottom:12px;"><div style="font-size:12px;font-weight:600;">'+(r.repairDescription||r.repairCategory)+'</div><div style="font-size:11px;color:var(--muted);">'+fmtDate(r.invoiceDate)+' • '+fmtNum(r.mileage)+' mi • '+fmtFull(r.repairCost)+'</div></div></div>').join('');
+
+  if(unitData.length){
+    destroyChart('chart-unit-cost');
+    chartInstances['chart-unit-cost']=new Chart(document.getElementById('chart-unit-cost'),{type:'line',data:{labels:unitData.map(r=>r.invoiceDate),datasets:[{label:'Cost',data:unitData.map(r=>parseFloat(r.repairCost)||0),borderColor:'#00B4D8',backgroundColor:'rgba(0,180,216,0.1)',fill:true,tension:0.3}]},options:darkChartOpts()});
+    const catCount={};unitData.forEach(r=>catCount[r.repairCategory]=(catCount[r.repairCategory]||0)+1);
+    const catKeys=Object.keys(catCount);
+    destroyChart('chart-unit-cat');
+    chartInstances['chart-unit-cat']=new Chart(document.getElementById('chart-unit-cat'),{type:'doughnut',data:{labels:catKeys,datasets:[{data:catKeys.map(c=>catCount[c]),backgroundColor:catKeys.map((_,i)=>CHART_COLORS[i%CHART_COLORS.length])}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{color:'#F0F6FC',font:{size:10},boxWidth:12}}}}});
+  } else {
+    destroyChart('chart-unit-cost');
+    chartInstances['chart-unit-cost']=new Chart(document.getElementById('chart-unit-cost'),{type:'line',data:{labels:['No Data'],datasets:[{label:'Cost',data:[0],borderColor:'#30363D',backgroundColor:'transparent'}]},options:darkChartOpts()});
+    destroyChart('chart-unit-cat');
+    chartInstances['chart-unit-cat']=new Chart(document.getElementById('chart-unit-cat'),{type:'doughnut',data:{labels:['No Data'],datasets:[{data:[1],backgroundColor:['#30363D']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{color:'#F0F6FC',font:{size:10},boxWidth:12}}}}});
+  }
+  document.getElementById('unit-selector').addEventListener('change',function(){state.selectedUnit=this.value;refreshDashboard();});
+}
+
+// ---- MILEAGE ----
+function renderMileage(el, data) {
+  const withMi=data.filter(r=>parseInt(r.mileage)>0);
+  const avgMi=withMi.length?withMi.reduce((s,r)=>s+(parseInt(r.mileage)||0),0)/withMi.length:0;
+  const maxMi=withMi.length?Math.max(...withMi.map(r=>parseInt(r.mileage)||0)):0;
+  const highMi=withMi.filter(r=>(parseInt(r.mileage)||0)>100000).length;
+
+  el.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:16px;"><i data-lucide="gauge" class="w-5 h-5" style="display:inline-block;vertical-align:middle;color:#00B4D8;"></i> Mileage Analysis</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px;">'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total w/ Mileage</div><div style="font-size:22px;font-weight:700;color:#00B4D8;">'+fmtNum(withMi.length)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Avg Mileage</div><div style="font-size:22px;font-weight:700;color:#F59E0B;">'+fmtNum(Math.round(avgMi))+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Max Mileage</div><div style="font-size:22px;font-weight:700;color:#34D399;">'+fmtNum(maxMi)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">High Mileage (100K+)</div><div style="font-size:22px;font-weight:700;color:#F87171;">'+fmtNum(highMi)+'</div></div></div>'+
+    '<div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;">MILEAGE BAND</div>'+
+    '<div id="mileage-band-btns" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;"><button class="mileage-band-btn '+(state.selectedMileageBand==='All'?'active':'')+'" data-band="All">All</button>'+
+    MILEAGE_BANDS.map(b=>'<button class="mileage-band-btn '+(state.selectedMileageBand===b.label?'active':'')+'" data-band="'+b.label+'">'+b.label+'</button>').join('')+'</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:16px;">'+
+    '<div class="chart-container"><div class="chart-title">Repairs by Mileage Band</div><div style="height:260px;"><canvas id="chart-mi-count"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Cost by Mileage Band</div><div style="height:260px;"><canvas id="chart-mi-cost"></canvas></div></div></div>'+
+    '<div id="mileage-top-issues" style="margin-bottom:16px;"></div>'+
+    '<div style="font-size:14px;font-weight:700;margin-bottom:8px;">Category × Mileage Heatmap</div><div style="overflow-x:auto;" id="mileage-heatmap"></div>';
+
+  let bandData=withMi;
+  if(state.selectedMileageBand!=='All'){const band=MILEAGE_BANDS.find(b=>b.label===state.selectedMileageBand);if(band)bandData=withMi.filter(r=>{const m=parseInt(r.mileage)||0;return m>=band.min&&m<=band.max;});}
+  const issueFreq={};bandData.forEach(r=>issueFreq[r.repairCategory]=(issueFreq[r.repairCategory]||0)+1);
+  const topIssues=Object.keys(issueFreq).sort((a,b)=>issueFreq[b]-issueFreq[a]).slice(0,5);
+  document.getElementById('mileage-top-issues').innerHTML='<div style="font-size:14px;font-weight:700;margin-bottom:8px;">Top Issues '+(state.selectedMileageBand!=='All'?'in '+state.selectedMileageBand:'')+'</div>'+topIssues.map((c,i)=>'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><span class="badge badge-cyan">'+(i+1)+'</span><span style="font-size:13px;">'+c+'</span><span style="font-size:12px;color:var(--muted);">('+issueFreq[c]+' repairs)</span></div>').join('');
+
+  const heatBands=MILEAGE_BANDS.slice(0,10);
+  let heatHtml='<table class="data-table"><thead><tr><th>Category</th>';
+  heatBands.forEach(b=>heatHtml+='<th style="font-size:9px;">'+b.label+'</th>');
+  heatHtml+='</tr></thead><tbody>';
+  CATEGORY_NAMES.forEach(cat=>{
+    heatHtml+='<tr><td style="font-size:11px;">'+cat+'</td>';
+    heatBands.forEach(b=>{const count=withMi.filter(r=>r.repairCategory===cat&&(parseInt(r.mileage)||0)>=b.min&&(parseInt(r.mileage)||0)<=b.max).length;const intensity=count===0?'transparent':'rgba(0,180,216,'+Math.min(0.15+count*0.1,0.8)+')';heatHtml+='<td class="heatmap-cell" style="background:'+intensity+';color:'+(count?'#F0F6FC':'var(--muted)')+'">'+(count||'')+'</td>';});
+    heatHtml+='</tr>';
+  });
+  heatHtml+='</tbody></table>';
+  document.getElementById('mileage-heatmap').innerHTML=heatHtml;
+
+  const bandCounts=MILEAGE_BANDS.map(b=>withMi.filter(r=>{const m=parseInt(r.mileage)||0;return m>=b.min&&m<=b.max;}).length);
+  const bandCosts=MILEAGE_BANDS.map(b=>withMi.filter(r=>{const m=parseInt(r.mileage)||0;return m>=b.min&&m<=b.max;}).reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0));
+  destroyChart('chart-mi-count');
+  chartInstances['chart-mi-count']=new Chart(document.getElementById('chart-mi-count'),{type:'bar',data:{labels:MILEAGE_BANDS.map(b=>b.label),datasets:[{data:bandCounts,backgroundColor:'#00B4D8'}]},options:Object.assign(darkChartOpts(),{plugins:{legend:{display:false}}})});
+  destroyChart('chart-mi-cost');
+  chartInstances['chart-mi-cost']=new Chart(document.getElementById('chart-mi-cost'),{type:'bar',data:{labels:MILEAGE_BANDS.map(b=>b.label),datasets:[{data:bandCosts,backgroundColor:'#F59E0B'}]},options:Object.assign(darkChartOpts(),{plugins:{legend:{display:false}},scales:{y:{ticks:{color:'#8B949E',callback:v=>'$'+v.toLocaleString()},grid:{color:'rgba(48,54,61,0.5)'}},x:{ticks:{color:'#8B949E',font:{size:9}},grid:{color:'rgba(48,54,61,0.5)'}}}})});
+
+  document.querySelectorAll('.mileage-band-btn').forEach(btn=>btn.addEventListener('click',function(){state.selectedMileageBand=this.dataset.band;refreshDashboard();}));
+}
+
+// ---- PREDICTIVE ----
+function renderPredictive(el, data) {
+  const units=getAllUnits();
+  el.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:16px;"><i data-lucide="brain" class="w-5 h-5" style="display:inline-block;vertical-align:middle;color:#00B4D8;"></i> Predictive Maintenance</div>'+
+    '<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end;">'+
+    '<div><div class="filter-label">Unit Number</div><select id="pred-unit" class="form-input" style="width:200px;"><option value="">Select unit...</option>'+units.map(u=>'<option value="'+u+'" '+(u===state.predictiveUnit?'selected':'')+'>'+u+'</option>').join('')+'</select></div>'+
+    '<div><div class="filter-label">Current Mileage</div><input type="number" id="pred-mileage" class="form-input" style="width:160px;" value="'+(state.predictiveMileage||'')+'" placeholder="Enter mileage" /></div>'+
+    '<button id="btn-predict" style="background:#00B4D8;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:600;color:#fff;cursor:pointer;">Analyze</button></div>'+
+    '<div id="pred-results"></div>';
+  document.getElementById('btn-predict').addEventListener('click',()=>{state.predictiveUnit=document.getElementById('pred-unit').value;state.predictiveMileage=parseInt(document.getElementById('pred-mileage').value)||null;renderPredictiveResults(data);});
+  if(state.predictiveUnit)renderPredictiveResults(data);
+}
+
+function renderPredictiveResults(data){
+  const el=document.getElementById('pred-results');
+  const unit=state.predictiveUnit;const mileage=state.predictiveMileage||0;
+  if(!unit){el.innerHTML='<div class="insight-callout">Select a unit and enter current mileage to see predictions.</div>';return;}
+  const unitData=data.filter(r=>r.unitNumber===unit).sort((a,b)=>(a.invoiceDate||'').localeCompare(b.invoiceDate||''));
+  const totalCost=unitData.reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const avgCostPerRepair=unitData.length?totalCost/unitData.length:0;
+  const bandRange=10000;const bandMin=Math.max(0,mileage-bandRange);const bandMax=mileage+bandRange;
+  const fleetInRange=data.filter(r=>{const m=parseInt(r.mileage)||0;return m>=bandMin&&m<=bandMax;});
+  const issueFreq={};const issueCost={};
+  fleetInRange.forEach(r=>{issueFreq[r.repairCategory]=(issueFreq[r.repairCategory]||0)+1;issueCost[r.repairCategory]=(issueCost[r.repairCategory]||0)+(parseFloat(r.repairCost)||0);});
+  const issues=Object.keys(issueFreq).sort((a,b)=>issueFreq[b]-issueFreq[a]);
+  const maxFreq=issues.length?issueFreq[issues[0]]:1;
+
+  el.innerHTML='<div class="kpi-card" style="margin-bottom:16px;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px;">'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Unit</div><div style="font-size:18px;font-weight:700;color:#00B4D8;">'+unit+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Current Mileage</div><div style="font-size:18px;font-weight:700;color:#F59E0B;">'+fmtNum(mileage)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Spent</div><div style="font-size:18px;font-weight:700;color:#34D399;">'+fmt(totalCost)+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Past Repairs</div><div style="font-size:18px;font-weight:700;color:#A78BFA;">'+unitData.length+'</div></div>'+
+    '<div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Avg Cost/Repair</div><div style="font-size:18px;font-weight:700;color:#FB923C;">'+fmt(avgCostPerRepair)+'</div></div></div></div>'+
+    '<div style="font-size:14px;font-weight:700;margin-bottom:8px;">Inspection Recommendations (Fleet patterns at '+fmtNum(bandMin)+'–'+fmtNum(bandMax)+' mi)</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:16px;">'+
+    issues.map(cat=>{const freq=issueFreq[cat];const avgC=issueCost[cat]/freq;const risk=freq>maxFreq*0.6?'high':freq>maxFreq*0.3?'medium':'low';const pct=Math.round(freq/maxFreq*100);
+      return '<div class="kpi-card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="font-size:13px;font-weight:600;">'+cat+'</span><span class="badge risk-'+risk+'" style="padding:2px 8px;border-radius:6px;font-size:10px;font-weight:600;">'+risk.toUpperCase()+'</span></div><div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Seen '+freq+' times • Avg '+fmt(avgC)+'</div><div style="background:rgba(48,54,61,0.5);border-radius:4px;height:6px;"><div style="background:'+(risk==='high'?'#F87171':risk==='medium'?'#F59E0B':'#34D399')+';height:6px;border-radius:4px;width:'+pct+'%;"></div></div></div>';}).join('')+'</div>'+
+    (issues.length===0?'<div class="insight-callout">No fleet data found in this mileage range.</div>':'')+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:16px;">'+
+    '<div class="chart-container"><div class="chart-title">Unit Cost Trend &amp; Projection</div><div style="height:260px;"><canvas id="chart-pred-cost"></canvas></div></div>'+
+    '<div class="chart-container"><div class="chart-title">PM Schedule</div><table class="data-table"><thead><tr><th>Service</th><th>Interval</th><th>Next Due (est.)</th></tr></thead><tbody>'+
+    '<tr><td>Oil Service</td><td>Every 5,000 mi</td><td>'+fmtNum(Math.ceil(mileage/5000)*5000)+' mi</td></tr>'+
+    '<tr><td>PM Inspection</td><td>Every 10,000 mi</td><td>'+fmtNum(Math.ceil(mileage/10000)*10000)+' mi</td></tr>'+
+    '<tr><td>Tire Rotation</td><td>Every 7,500 mi</td><td>'+fmtNum(Math.ceil(mileage/7500)*7500)+' mi</td></tr>'+
+    '<tr><td>Brake Inspection</td><td>Every 15,000 mi</td><td>'+fmtNum(Math.ceil(mileage/15000)*15000)+' mi</td></tr>'+
+    '<tr><td>Transmission Service</td><td>Every 30,000 mi</td><td>'+fmtNum(Math.ceil(mileage/30000)*30000)+' mi</td></tr></tbody></table></div></div>';
+
+  if(unitData.length){
+    const dates=unitData.map(r=>r.invoiceDate);const costs=unitData.map(r=>parseFloat(r.repairCost)||0);
+    const lastN=costs.slice(-3);const avgLast=lastN.reduce((a,b)=>a+b,0)/lastN.length;
+    const allLabels=[...dates,'Next+1','Next+2','Next+3'];
+    const allData=[...costs,...Array(3).fill(null)];
+    const projData=[...Array(costs.length).fill(null),avgLast*0.9,avgLast,avgLast*1.1];
+    destroyChart('chart-pred-cost');
+    chartInstances['chart-pred-cost']=new Chart(document.getElementById('chart-pred-cost'),{type:'line',data:{labels:allLabels,datasets:[{label:'Actual',data:allData,borderColor:'#00B4D8',backgroundColor:'rgba(0,180,216,0.1)',fill:true,tension:0.3},{label:'Projected',data:projData,borderColor:'#F59E0B',borderDash:[5,5],backgroundColor:'transparent',tension:0.3,pointStyle:'triangle'}]},options:darkChartOpts()});
+  } else {
+    destroyChart('chart-pred-cost');
+    const predCanvas = document.getElementById('chart-pred-cost');
+    if(predCanvas) chartInstances['chart-pred-cost']=new Chart(predCanvas,{type:'line',data:{labels:['No Data'],datasets:[{label:'Actual',data:[0],borderColor:'#30363D',backgroundColor:'transparent'},{label:'Projected',data:[0],borderColor:'#F59E0B',borderDash:[5,5],backgroundColor:'transparent'}]},options:darkChartOpts()});
+  }
+}
+
+// ---- RELIABILITY ----
+function renderReliability(el, data) {
+  const units=[...new Set(data.map(r=>r.unitNumber).filter(Boolean))];
+  const unitStats=units.map(u=>{
+    const ud=data.filter(r=>r.unitNumber===u).sort((a,b)=>(a.invoiceDate||'').localeCompare(b.invoiceDate||''));
+    const cost=ud.reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+    const dates=ud.map(r=>new Date(r.invoiceDate+'T00:00:00')).filter(d=>!isNaN(d));
+    let mtbf=0;
+    if(dates.length>1){const diffs=[];for(let i=1;i<dates.length;i++)diffs.push((dates[i]-dates[i-1])/(1000*60*60*24));mtbf=diffs.reduce((a,b)=>a+b,0)/diffs.length;}
+    return {unit:u,cost,count:ud.length,mtbf:Math.round(mtbf),year:getVehicleYear(u)};
+  });
+  const avgScore=units.length?Math.round(100-(unitStats.reduce((s,u)=>s+u.count,0)/units.length)*2):100;
+  const reliable=[...unitStats].sort((a,b)=>a.count-b.count).slice(0,5);
+  const problematic=[...unitStats].sort((a,b)=>b.cost-a.cost).slice(0,5);
+  const withMTBF=unitStats.filter(u=>u.mtbf>0);
+  const avgMTBF=withMTBF.length?Math.round(withMTBF.reduce((s,u)=>s+u.mtbf,0)/withMTBF.length):0;
+  const warCost=data.filter(r=>r.warrantyStatus==='Warranty').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const nonWarCost=data.filter(r=>r.warrantyStatus!=='Warranty').reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const warPct=(warCost+nonWarCost)>0?(warCost/(warCost+nonWarCost)*100):0;
+
+  const siteStats=SITE_LOCATIONS.map(site=>{const sd=data.filter(r=>getSiteLocation(r)===site.name);return {name:site.name,cost:sd.reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0),count:sd.length,topCat:modeOf(sd.map(r=>r.repairCategory))||'—'};});
+
+  el.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:16px;"><i data-lucide="shield-check" class="w-5 h-5" style="display:inline-block;vertical-align:middle;color:#00B4D8;"></i> Fleet Reliability</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px;">'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Reliability Score</div><div style="font-size:28px;font-weight:700;color:'+(avgScore>70?'#34D399':avgScore>40?'#F59E0B':'#F87171')+';">'+Math.max(0,avgScore)+'%</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Avg MTBF</div><div style="font-size:22px;font-weight:700;color:#00B4D8;">'+avgMTBF+' days</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Warranty Coverage</div><div style="font-size:22px;font-weight:700;color:#60A5FA;">'+warPct.toFixed(1)+'%</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Warranty Savings</div><div style="font-size:22px;font-weight:700;color:#34D399;">'+fmt(warCost)+'</div></div></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:16px;">'+
+    '<div class="chart-container"><div class="chart-title">Most Reliable Units</div><table class="data-table"><thead><tr><th>Unit</th><th>Year</th><th>Repairs</th><th>Cost</th></tr></thead><tbody>'+reliable.map(u=>'<tr><td>'+u.unit+'</td><td>'+(u.year||'—')+'</td><td>'+u.count+'</td><td>'+fmt(u.cost)+'</td></tr>').join('')+'</tbody></table></div>'+
+    '<div class="chart-container"><div class="chart-title">Most Problematic Units</div><table class="data-table"><thead><tr><th>Unit</th><th>Year</th><th>Repairs</th><th>Cost</th></tr></thead><tbody>'+problematic.map(u=>'<tr><td>'+u.unit+'</td><td>'+(u.year||'—')+'</td><td>'+u.count+'</td><td style="color:#F87171;font-weight:600;">'+fmt(u.cost)+'</td></tr>').join('')+'</tbody></table></div></div>'+
+    '<div class="chart-container" style="margin-bottom:16px;"><div class="chart-title">MTBF Analysis</div><div class="insight-callout" style="margin-bottom:8px;">Fleet average: <strong>'+avgMTBF+' days</strong> between repairs. '+(avgMTBF>60?'Good reliability.':'Frequent repairs — investigate root causes.')+'</div>'+
+    '<table class="data-table"><thead><tr><th>Unit</th><th>MTBF (days)</th><th>Repairs</th><th>Status</th></tr></thead><tbody>'+withMTBF.sort((a,b)=>b.mtbf-a.mtbf).slice(0,10).map(u=>'<tr><td>'+u.unit+'</td><td>'+u.mtbf+'</td><td>'+u.count+'</td><td><span class="badge '+(u.mtbf>60?'badge-green':u.mtbf>30?'badge-amber':'badge-red')+'">'+(u.mtbf>60?'Good':u.mtbf>30?'Fair':'Poor')+'</span></td></tr>').join('')+'</tbody></table></div>'+
+    '<div class="chart-container" style="margin-bottom:16px;"><div class="chart-title">Warranty Impact</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">'+
+    '<div style="text-align:center;"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Warranty Cost</div><div style="font-size:24px;font-weight:700;color:#60A5FA;">'+fmt(warCost)+'</div></div>'+
+    '<div style="text-align:center;"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Out-of-Pocket</div><div style="font-size:24px;font-weight:700;color:#F87171;">'+fmt(nonWarCost)+'</div></div></div></div>'+
+    '<div class="chart-container"><div class="chart-title">Site Comparison</div><table class="data-table"><thead><tr><th>Site</th><th>Total Cost</th><th>Invoices</th><th>Top Category</th></tr></thead><tbody>'+siteStats.map(s=>'<tr><td>'+s.name+'</td><td>'+fmt(s.cost)+'</td><td>'+s.count+'</td><td><span class="badge badge-cyan">'+s.topCat+'</span></td></tr>').join('')+'</tbody></table></div>';
+}
+
+// ---- MANAGE DATA ----
+function renderManageData(el, data) {
+  const totalSpend=data.reduce((s,r)=>s+(parseFloat(r.repairCost)||0),0);
+  const dates=data.map(r=>r.invoiceDate).filter(Boolean).sort();
+  const dateRange=dates.length?fmtDate(dates[0])+' – '+fmtDate(dates[dates.length-1]):'—';
+  const activeSites=[...new Set(data.map(r=>getSiteLocation(r)))].length;
+
+  let sorted=[...data];
+  if(state.manageSort.col){
+    sorted.sort((a,b)=>{
+      let va=a[state.manageSort.col]||'',vb=b[state.manageSort.col]||'';
+      if(state.manageSort.col==='repairCost'||state.manageSort.col==='mileage'){va=parseFloat(va)||0;vb=parseFloat(vb)||0;}
+      if(va<vb)return state.manageSort.dir==='asc'?-1:1;if(va>vb)return state.manageSort.dir==='asc'?1:-1;return 0;
+    });
+  }
+
+  el.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:16px;"><i data-lucide="database" class="w-5 h-5" style="display:inline-block;vertical-align:middle;color:#00B4D8;"></i> Manage Data</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px;">'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Invoices</div><div style="font-size:22px;font-weight:700;color:#00B4D8;">'+fmtNum(data.length)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Total Spend</div><div style="font-size:22px;font-weight:700;color:#F59E0B;">'+fmt(totalSpend)+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Date Range</div><div style="font-size:14px;font-weight:700;color:#34D399;">'+dateRange+'</div></div>'+
+    '<div class="kpi-card"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;">Sites Active</div><div style="font-size:22px;font-weight:700;color:#A78BFA;">'+activeSites+'</div></div></div>'+
+    '<div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">'+
+    '<button id="btn-manage-export" style="background:rgba(0,180,216,0.1);border:1px solid rgba(0,180,216,0.3);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;color:#00B4D8;cursor:pointer;display:flex;align-items:center;gap:6px;"><i data-lucide="download" class="w-4 h-4"></i>Export CSV</button>'+
+    '<button id="btn-manage-clear" style="background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;color:#F87171;cursor:pointer;display:flex;align-items:center;gap:6px;"><i data-lucide="trash-2" class="w-4 h-4"></i>Clear All Data</button></div>'+
+    '<div style="overflow-x:auto;"><table class="data-table" id="manage-table"><thead><tr>'+
+    '<th data-sort="invoiceDate">Date ↕</th><th data-sort="invoiceNumber">Invoice # ↕</th><th data-sort="unitNumber">Unit ↕</th>'+
+    '<th data-sort="repairCategory">Category ↕</th><th data-sort="repairDescription">Description</th><th data-sort="mileage">Mileage ↕</th>'+
+    '<th data-sort="repairCost">Cost ↕</th><th>Vendor</th><th>Service</th><th>Warranty</th><th>PM</th><th>Site</th><th>Actions</th></tr></thead><tbody>'+
+    sorted.map(r=>'<tr><td>'+fmtDate(r.invoiceDate)+'</td><td>'+(r.invoiceNumber||'')+'</td><td>'+(r.unitNumber||'')+'</td>'+
+    '<td><span class="badge badge-cyan">'+(r.repairCategory||'')+'</span></td><td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(r.repairDescription||'')+'</td>'+
+    '<td>'+fmtNum(r.mileage)+'</td><td>'+fmtFull(r.repairCost)+'</td><td>'+(r.vendorName||'—')+'</td>'+
+    '<td>'+getServiceType(r)+'</td><td><span class="badge '+(r.warrantyStatus==='Warranty'?'badge-green':'badge-amber')+'">'+(r.warrantyStatus||'')+'</span></td>'+
+    '<td>'+(r.pmStatus||'')+'</td><td style="font-size:10px;">'+getSiteLocation(r)+'</td>'+
+    '<td style="white-space:nowrap;"><button class="edit-btn" data-id="'+r.id+'" style="background:none;border:none;color:#00B4D8;cursor:pointer;padding:4px;" title="Edit"><i data-lucide="pencil" class="w-4 h-4"></i></button>'+
+    '<button class="delete-btn" data-id="'+r.id+'" style="background:none;border:none;color:#F87171;cursor:pointer;padding:4px;" title="Delete"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td></tr>').join('')+'</tbody></table></div>';
+
+  document.querySelectorAll('#manage-table th[data-sort]').forEach(th=>{th.addEventListener('click',()=>{
+    if(state.manageSort.col===th.dataset.sort)state.manageSort.dir=state.manageSort.dir==='asc'?'desc':'asc';
+    else{state.manageSort.col=th.dataset.sort;state.manageSort.dir='asc';}refreshDashboard();});});
+  document.querySelectorAll('.edit-btn').forEach(btn=>btn.addEventListener('click',()=>{const inv=ALL_INVOICES.find(r=>r.id===btn.dataset.id);if(inv)openEditModal(inv);}));
+  document.querySelectorAll('.delete-btn').forEach(btn=>btn.addEventListener('click',()=>{showConfirm('Delete Invoice','Are you sure you want to delete this invoice?',async()=>{await deleteInvoiceById(btn.dataset.id);showToast('Invoice deleted','success');refreshDashboard();});}));
+  document.getElementById('btn-manage-export').addEventListener('click',exportCSV);
+  document.getElementById('btn-manage-clear').addEventListener('click',()=>{showConfirm('Clear All Data','This will permanently delete ALL invoices. This cannot be undone.',async()=>{await clearAllData();showToast('All data cleared','success');refreshDashboard();});});
+}
+
+// ============ ADD/EDIT INVOICE ============
+function openAddModal(){
+  state.editingInvoice=null;
+  document.getElementById('modal-add-title').textContent='Add New Invoice';
+  document.getElementById('inv-number').value=getNextInvoiceNumber();
+  document.getElementById('inv-date').value=new Date().toISOString().split('T')[0];
+  const saved=getSavedSite();
+  const defaultSite=(saved&&saved!=='All')?saved:(state.globalSiteFilter!=='All'?state.globalSiteFilter:DEFAULT_SITE);
+  document.getElementById('inv-site').value=defaultSite;
+  document.getElementById('inv-unit').value='';document.getElementById('inv-year').value='';
+  document.getElementById('inv-mileage').value='';document.getElementById('inv-cost').value='';
+  document.getElementById('inv-category').value='';document.getElementById('inv-description').value='';
+  document.getElementById('inv-vendor').value='';
+  document.querySelectorAll('[data-toggle="serviceType"]').forEach(b=>b.classList.toggle('selected',b.dataset.value==='Vendor'));
+  document.querySelectorAll('[data-toggle="warranty"]').forEach(b=>b.classList.toggle('selected',b.dataset.value==='Non-Warranty'));
+  document.querySelectorAll('[data-toggle="pmStatus"]').forEach(b=>b.classList.toggle('selected',b.dataset.value==='Non-PM'));
+  populateDataLists();
+  document.getElementById('modal-add-invoice').style.display='flex';
+}
+
+function openEditModal(inv){
+  state.editingInvoice=inv;
+  document.getElementById('modal-add-title').textContent='Edit Invoice';
+  document.getElementById('inv-number').value=inv.invoiceNumber||'';
+  document.getElementById('inv-date').value=inv.invoiceDate||'';
+  document.getElementById('inv-site').value=inv.siteLocation||DEFAULT_SITE;
+  document.getElementById('inv-unit').value=inv.unitNumber||'';
+  document.getElementById('inv-year').value=getVehicleYear(inv.unitNumber)||'';
+  document.getElementById('inv-mileage').value=inv.mileage||'';
+  document.getElementById('inv-cost').value=inv.repairCost||'';
+  document.getElementById('inv-category').value=inv.repairCategory||'';
+  document.getElementById('inv-description').value=inv.repairDescription||'';
+  document.getElementById('inv-vendor').value=inv.vendorName||'';
+  document.querySelectorAll('[data-toggle="serviceType"]').forEach(b=>b.classList.toggle('selected',b.dataset.value===(inv.serviceType||'Vendor')));
+  document.querySelectorAll('[data-toggle="warranty"]').forEach(b=>b.classList.toggle('selected',b.dataset.value===(inv.warrantyStatus||'Non-Warranty')));
+  document.querySelectorAll('[data-toggle="pmStatus"]').forEach(b=>b.classList.toggle('selected',b.dataset.value===(inv.pmStatus||'Non-PM')));
+  populateDataLists();
+  document.getElementById('modal-add-invoice').style.display='flex';
+}
+
+function populateDataLists(){
+  const catSel=document.getElementById('inv-category');
+  catSel.innerHTML='<option value="">Select category...</option>'+CATEGORY_NAMES.map(c=>'<option value="'+c+'">'+c+'</option>').join('');
+  if(state.editingInvoice)catSel.value=state.editingInvoice.repairCategory||'';
+  document.getElementById('unit-list').innerHTML=getAllUnits().map(u=>'<option value="'+u+'">').join('');
+  document.getElementById('vendor-list').innerHTML=getAllVendors().map(v=>'<option value="'+v+'">').join('');
+  updateDescriptions();
+}
+
+function updateDescriptions(){
+  const cat=document.getElementById('inv-category').value;
+  document.getElementById('desc-list').innerHTML=(CATEGORY_DESCS[cat]||[]).map(d=>'<option value="'+d+'">').join('');
+}
+
+function getToggleValue(name){const sel=document.querySelector('[data-toggle="'+name+'"].selected');return sel?sel.dataset.value:'';}
+
+function collectInvoiceData(){
+  return {
+    id:state.editingInvoice?state.editingInvoice.id:generateId(),
+    invoiceNumber:document.getElementById('inv-number').value.trim(),
+    invoiceDate:document.getElementById('inv-date').value,
+    siteLocation:document.getElementById('inv-site').value,
+    serviceType:getToggleValue('serviceType'),
+    unitNumber:document.getElementById('inv-unit').value.trim().toUpperCase(),
+    mileage:document.getElementById('inv-mileage').value,
+    repairCost:document.getElementById('inv-cost').value,
+    repairCategory:document.getElementById('inv-category').value,
+    repairDescription:document.getElementById('inv-description').value.trim(),
+    vendorName:document.getElementById('inv-vendor').value.trim(),
+    warrantyStatus:getToggleValue('warranty'),
+    pmStatus:getToggleValue('pmStatus')
+  };
+}
+
+function validateInvoice(inv){
+  const errors=[];
+  if(!inv.invoiceNumber)errors.push('Invoice Number is required');
+  if(!inv.invoiceDate)errors.push('Invoice Date is required');
+  if(!inv.siteLocation)errors.push('Site Location is required');
+  if(!inv.unitNumber)errors.push('Unit Number is required');
+  if(!inv.mileage||isNaN(inv.mileage))errors.push('Mileage is required');
+  if(!inv.repairCost||isNaN(inv.repairCost))errors.push('Repair Cost is required');
+  if(!inv.repairCategory)errors.push('Repair Category is required');
+  if(!inv.repairDescription)errors.push('Repair Description is required');
+  return errors;
+}
+
+// ============ CSV ============
+function exportCSV(){
+  const data=filteredInvoices();
+  if(!data.length){showToast('No data to export','warning');return;}
+  const headers=['Invoice Number','Unit Number','Invoice Date','Mileage','Repair Description','Repair Category','Repair Cost','Vendor','Service Type','Warranty Status','PM Status','Site Location'];
+  const rows=data.map(r=>[r.invoiceNumber,r.unitNumber,r.invoiceDate,r.mileage,'"'+(r.repairDescription||'').replace(/"/g,'""')+'"',r.repairCategory,r.repairCost,r.vendorName||'',r.serviceType||'Vendor',r.warrantyStatus||'Non-Warranty',r.pmStatus||'Non-PM',r.siteLocation||DEFAULT_SITE]);
+  const csv=[headers.join(','),...rows.map(r=>r.join(','))].join('\n');
+  const blob=new Blob([csv],{type:'text/csv'});const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='Fleet_Export_'+new Date().toISOString().split('T')[0]+'.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
+  showToast('CSV exported with '+data.length+' records','success');
+}
+
+function downloadTemplate(){
+  const headers='Invoice Number,Unit Number,Invoice Date,Mileage,Repair Description,Repair Category,Repair Cost,Vendor,Service Type,Warranty Status,PM Status,Site Location';
+  const blob=new Blob([headers+'\n'],{type:'text/csv'});const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='Fleet_Template.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
+  showToast('Template downloaded','info');
+}
+
+function parseCSV(text){
+  const lines=text.split('\n').map(l=>l.trim()).filter(l=>l);
+  if(lines.length<2)return[];
+  const headers=lines[0].split(',').map(h=>h.trim().replace(/^"|"$/g,''));
+  const records=[];
+  for(let i=1;i<lines.length;i++){
+    const vals=[];let cur='',inQ=false;
+    for(const ch of lines[i]){if(ch==='"'){inQ=!inQ;}else if(ch===','&&!inQ){vals.push(cur.trim());cur='';}else{cur+=ch;}}
+    vals.push(cur.trim());
+    const row={};headers.forEach((h,idx)=>{row[h]=vals[idx]||'';});records.push(row);
+  }
+  return records;
+}
+
+function mapCSVRow(row){
+  return {
+    id:generateId(),invoiceNumber:row['Invoice Number']||'',unitNumber:(row['Unit Number']||'').toUpperCase(),
+    invoiceDate:row['Invoice Date']||'',mileage:row['Mileage']||'0',repairDescription:row['Repair Description']||'',
+    repairCategory:row['Repair Category']||'Other Mechanical',repairCost:row['Repair Cost']||'0',
+    vendorName:row['Vendor']||'',serviceType:row['Service Type']||'Vendor',
+    warrantyStatus:row['Warranty Status']||'Non-Warranty',pmStatus:row['PM Status']||'Non-PM',
+    siteLocation:row['Site Location']||getDefaultSiteForInvoice()
+  };
+}
+
+function showCSVPreview(records){
+  csvPreviewData=records.map(row=>{const mapped=mapCSVRow(row);const errs=[];if(!mapped.invoiceNumber)errs.push('Missing Invoice #');if(!mapped.unitNumber)errs.push('Missing Unit');if(!mapped.invoiceDate)errs.push('Missing Date');return{data:mapped,errors:errs,valid:errs.length===0};});
+  document.getElementById('csv-preview-count').textContent=csvPreviewData.length;
+  document.getElementById('csv-preview-body').innerHTML=csvPreviewData.map(r=>'<tr><td>'+(r.valid?'<span class="badge badge-green">OK</span>':'<span class="badge badge-red" title="'+r.errors.join(', ')+'">ERR</span>')+'</td><td>'+r.data.invoiceNumber+'</td><td>'+r.data.unitNumber+'</td><td>'+r.data.invoiceDate+'</td><td>'+fmtNum(r.data.mileage)+'</td><td>'+r.data.repairCategory+'</td><td>'+fmtFull(r.data.repairCost)+'</td><td style="font-size:10px;">'+r.data.siteLocation+'</td></tr>').join('');
+  document.getElementById('csv-preview-container').style.display='block';iconsRefresh();
+}
+
+function handleCSVFile(file){
+  const reader=new FileReader();
+  reader.onload=e=>{const records=parseCSV(e.target.result);if(!records.length){showToast('No data found in file','error');return;}showCSVPreview(records);};
+  reader.readAsText(file);
+}
+
+// ============ DOM CONTENT LOADED — ALL BUTTON WIRING ============
+document.addEventListener('DOMContentLoaded', async () => {
+  const savedSite = getSavedSite();
+
+  if (!savedSite) {
+    showSiteScreen();
+  }
+
+  // === Load data ===
+  await loadInvoices();
+  buildFilters();
+
+  if (savedSite) {
+    applySiteToUI(savedSite);
+  }
+
+  refreshDashboard();
+  document.getElementById('nav-date').textContent = new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+
+  // === Site pick cards ===
+  document.querySelectorAll('[data-site-pick]').forEach(card => {
+    card.addEventListener('click', function() { handleSitePick(this.dataset.sitePick); });
+  });
+
+  // === Switch Site ===
+  document.getElementById('btn-switch-site').addEventListener('click', function() {
+    clearSiteChoice();
+    showSiteScreen();
+  });
+
+  // === Firebase Status button ===
+  document.getElementById('btn-firebase-status').addEventListener('click', function() {
+    showToast('🔥 Firebase connected — KrogerFleetDashboard', 'success');
+  });
+
+  // === Sidebar nav ===
+  document.querySelectorAll('#sidebar-nav .sidebar-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#sidebar-nav .sidebar-btn, .sidebar-btn[data-page="manage"]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.currentPage = btn.dataset.page;
+      refreshDashboard();
+      document.getElementById('sidebar').classList.remove('open');
+    });
+  });
+  document.querySelector('.sidebar-btn[data-page="manage"]').addEventListener('click', function() {
+    document.querySelectorAll('#sidebar-nav .sidebar-btn, .sidebar-btn[data-page="manage"]').forEach(b => b.classList.remove('active'));
+    this.classList.add('active');
+    state.currentPage = 'manage';
+    refreshDashboard();
+    document.getElementById('sidebar').classList.remove('open');
+  });
+
+  // === Mobile menu ===
+  document.getElementById('mobile-menu-btn').addEventListener('click', () => document.getElementById('sidebar').classList.add('open'));
+  document.getElementById('sidebar-close-btn').addEventListener('click', () => document.getElementById('sidebar').classList.remove('open'));
+
+  // === Global site filter ===
+  document.getElementById('global-site-filter').addEventListener('change', function() {
+    state.globalSiteFilter = this.value;
+    refreshDashboard();
+  });
+
+  // === Add invoice ===
+  document.getElementById('btn-add-invoice').addEventListener('click', openAddModal);
+  document.getElementById('modal-add-close').addEventListener('click', () => document.getElementById('modal-add-invoice').style.display = 'none');
+  document.getElementById('btn-cancel-invoice').addEventListener('click', () => document.getElementById('modal-add-invoice').style.display = 'none');
+
+  // === Toggle buttons ===
+  document.querySelectorAll('.toggle-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      const group = this.dataset.toggle;
+      document.querySelectorAll('[data-toggle="'+group+'"]').forEach(b => b.classList.remove('selected'));
+      this.classList.add('selected');
+    });
+  });
+
+  // === Auto-detect year ===
+  document.getElementById('inv-unit').addEventListener('input', function() {
+    document.getElementById('inv-year').value = getVehicleYear(this.value) || '';
+  });
+
+  // === Category -> descriptions ===
+  document.getElementById('inv-category').addEventListener('change', updateDescriptions);
+
+  // === Save invoice ===
+  document.getElementById('btn-save-invoice').addEventListener('click', async () => {
+    const inv = collectInvoiceData();
+    const errs = validateInvoice(inv);
+    if (errs.length) { showToast(errs[0], 'error'); return; }
+    await saveInvoice(inv);
+    document.getElementById('modal-add-invoice').style.display = 'none';
+    showToast(state.editingInvoice ? 'Invoice updated' : 'Invoice saved', 'success');
+    state.editingInvoice = null;
+    refreshDashboard();
+  });
+
+  // === Save & add another ===
+  document.getElementById('btn-save-another').addEventListener('click', async () => {
+    const inv = collectInvoiceData();
+    const errs = validateInvoice(inv);
+    if (errs.length) { showToast(errs[0], 'error'); return; }
+    await saveInvoice(inv);
+    showToast('Invoice saved — add another', 'success');
+    state.editingInvoice = null;
+    document.getElementById('inv-number').value = getNextInvoiceNumber();
+    document.getElementById('inv-unit').value = '';
+    document.getElementById('inv-year').value = '';
+    document.getElementById('inv-mileage').value = '';
+    document.getElementById('inv-cost').value = '';
+    document.getElementById('inv-description').value = '';
+    refreshDashboard();
+  });
+
+  // === Import CSV ===
+  document.getElementById('btn-import-csv').addEventListener('click', () => {
+    csvPreviewData = [];
+    document.getElementById('csv-preview-container').style.display = 'none';
+    document.getElementById('csv-tab-upload').style.display = 'block';
+    document.getElementById('csv-tab-paste').style.display = 'none';
+    document.querySelectorAll('.tab-btn-import').forEach(b => b.classList.toggle('active', b.dataset.csvTab === 'upload'));
+    document.getElementById('modal-csv-import').style.display = 'flex';
+  });
+  document.getElementById('modal-csv-close').addEventListener('click', () => document.getElementById('modal-csv-import').style.display = 'none');
+  document.getElementById('btn-cancel-import').addEventListener('click', () => document.getElementById('modal-csv-import').style.display = 'none');
+
+  // === CSV tabs ===
+  document.querySelectorAll('.tab-btn-import').forEach(btn => {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.tab-btn-import').forEach(b => b.classList.remove('active'));
+      this.classList.add('active');
+      document.getElementById('csv-tab-upload').style.display = this.dataset.csvTab === 'upload' ? 'block' : 'none';
+      document.getElementById('csv-tab-paste').style.display = this.dataset.csvTab === 'paste' ? 'block' : 'none';
+    });
+  });
+
+  // === Download template ===
+  document.getElementById('btn-download-template').addEventListener('click', downloadTemplate);
+
+  // === CSV drop zone ===
+  const dropZone = document.getElementById('csv-drop-zone');
+  dropZone.addEventListener('click', () => document.getElementById('csv-file-input').click());
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); if (e.dataTransfer.files.length) handleCSVFile(e.dataTransfer.files[0]); });
+  document.getElementById('csv-file-input').addEventListener('change', function() { if (this.files.length) handleCSVFile(this.files[0]); });
+
+  // === Parse pasted ===
+  document.getElementById('btn-parse-pasted').addEventListener('click', () => {
+    const text = document.getElementById('csv-paste-area').value;
+    if (!text.trim()) { showToast('Paste CSV data first', 'warning'); return; }
+    const records = parseCSV(text);
+    if (!records.length) { showToast('No data found', 'error'); return; }
+    showCSVPreview(records);
+  });
+
+  // === Confirm import ===
+  document.getElementById('btn-confirm-import').addEventListener('click', async () => {
+    const valid = csvPreviewData.filter(r => r.valid);
+    if (!valid.length) { showToast('No valid records to import', 'error'); return; }
+    for (const r of valid) { await saveInvoice(r.data); }
+    document.getElementById('modal-csv-import').style.display = 'none';
+    showToast(valid.length + ' records imported', 'success');
+    refreshDashboard();
+  });
+
+  // === Export CSV (navbar) ===
+  document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+
+  // === Confirm dialog ===
+  document.getElementById('confirm-cancel').addEventListener('click', () => document.getElementById('modal-confirm').style.display = 'none');
+  document.getElementById('confirm-yes').addEventListener('click', () => {
+    document.getElementById('modal-confirm').style.display = 'none';
+    if (confirmCallback) confirmCallback();
+  });
+
+  // === Reset filters ===
+  document.getElementById('btn-reset-filters').addEventListener('click', () => {
+    state.filters = { years: [], dateStart: '2020-01-01', dateEnd: '2035-12-31', categories: [...CATEGORY_NAMES], warranty: 'All', pm: 'All', vendor: 'All', serviceType: 'All' };
+    document.getElementById('filter-date-start').value = '2020-01-01';
+    document.getElementById('filter-date-end').value = '2035-12-31';
+    buildFilters();
+    refreshDashboard();
+    showToast('Filters reset', 'info');
+  });
+
+  // === Date filters ===
+  document.getElementById('filter-date-start').addEventListener('change', function() { state.filters.dateStart = this.value; refreshDashboard(); });
+  document.getElementById('filter-date-end').addEventListener('change', function() { state.filters.dateEnd = this.value; refreshDashboard(); });
+
+  // === Vendor filter ===
+  document.getElementById('filter-vendor').addEventListener('change', function() { state.filters.vendor = this.value; refreshDashboard(); });
+
+  // === Close modals on overlay click ===
+  document.getElementById('modal-add-invoice').addEventListener('click', function(e) { if (e.target === this) this.style.display = 'none'; });
+  document.getElementById('modal-csv-import').addEventListener('click', function(e) { if (e.target === this) this.style.display = 'none'; });
+  document.getElementById('modal-confirm').addEventListener('click', function(e) { if (e.target === this) this.style.display = 'none'; });
+
+  iconsRefresh();
+
+  // === Firestore real-time listener ===
+  db.collection(INVOICES_COL).onSnapshot(snap => {
+    ALL_INVOICES = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    ALL_INVOICES.forEach(r => { if (!r.siteLocation) r.siteLocation = DEFAULT_SITE; });
+    setSyncStatus('live');
+    refreshDashboard();
+  });
+});
+</script>
+</body>
+</html>
